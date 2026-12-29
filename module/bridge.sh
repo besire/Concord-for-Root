@@ -19,7 +19,10 @@ part=$dir/$2
 case "$1" in
   append)
     case "$3" in *[!A-Za-z0-9+/=]*) exit 2 ;; esac
-    printf '%s' "$3" | /data/adb/ksu/bin/busybox base64 -d >> "$part"
+    for busybox in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /data/adb/ap/bin/busybox; do
+      [ -x "$busybox" ] && break
+    done
+    printf '%s' "$3" | "$busybox" base64 -d >> "$part"
     ;;
   discard) rm -f "$part" ;;
   *) trap 'rm -f "$part"' EXIT

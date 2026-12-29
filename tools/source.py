@@ -37,7 +37,10 @@ def candidates():
         "controller/share-links/Cargo.toml",
         "controller/share-links/lib.rs",
         "sources.lock.json",
+        "update.json",
         "dist/build.json",
+        "work/GeoSite.dat",
+        "work/geoip.metadb",
         "work/src.tgz",
     ]:
         yield ROOT / name

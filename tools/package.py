@@ -80,6 +80,7 @@ for name in ("concord", "ctl"):
     files["bin/" + name] = path.read_bytes()
 for name in (
     "module.prop",
+    "action.sh",
     "service.sh",
     "customize.sh",
     "uninstall.sh",
@@ -94,6 +95,11 @@ for name in (
     if name.endswith(".sh"):
         subprocess.run(["sh", "-n", module / name], check=True)
     files[name] = data
+for name, entry in lock["geodata"].items():
+    data = (work / name).read_bytes()
+    assert sha256(data).hexdigest() == entry["sha256"], name
+    files[name] = data
+files["licenses/meta-rules-dat/LICENSE"] = (ROOT / "LICENSE").read_bytes()
 assert file_digest(work / "src.tgz") == lock["concord"]["archive_sha256"]
 with tarfile.open(work / "src.tgz") as src:
     for n in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
@@ -130,6 +136,7 @@ digest = sha256(out.read_bytes()).hexdigest()
             "toolchain": lock["toolchain"],
             "inputs": {
                 "concord": lock["concord"],
+                "geodata": lock["geodata"],
                 "boringssl": lock["boringssl"],
                 "controller_lock": lock["controller_cargo_lock_sha256"],
                 "preparation": lock["preparation_sha256"],
