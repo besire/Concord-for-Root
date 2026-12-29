@@ -157,4 +157,6 @@ tools/ui_recovery_test.py
 tools/ui_subscription_test.py
 tools/ui_test.py
 tools/upgrade_test.py
+work/GeoSite.dat
+work/geoip.metadb
 work/src.tgz

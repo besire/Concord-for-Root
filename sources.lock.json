@@ -10,6 +10,16 @@
     "excluded_go": 1394,
     "cargo_lock_sha256": "c0bbadf354b1565a5fa1f0f9e938119c12c05107167b13081b89fa73d2bd6116"
   },
+  "geodata": {
+    "geoip.metadb": {
+      "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/041e1cb664ed8df4f91f9c329d07face2565a1ec/geoip.metadb",
+      "sha256": "c5204d5f83f1ee351806eb4b717b43d0393c31ff27d41a3feeed8fe22f6283f5"
+    },
+    "GeoSite.dat": {
+      "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/041e1cb664ed8df4f91f9c329d07face2565a1ec/geosite.dat",
+      "sha256": "7c52dd8f1085a863529743896badb8a034b37b28f66f783dd62215b1f5c514e8"
+    }
+  },
   "toolchain": {
     "rust": "1.100.0",
     "host_clang": "21",

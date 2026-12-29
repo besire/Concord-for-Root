@@ -11,6 +11,14 @@ cache=$HOME/.cache/concord-root
 mode=${1:-full}
 mkdir -p work "$cache"
 
+jq -er '.geodata | to_entries[] | [.key, .value.url, .value.sha256] | @tsv' sources.lock.json |
+  while read -r name url sha; do
+    if [[ ! -f work/$name ]]; then
+      curl -fsSL --retry 4 "$url" -o "work/$name"
+    fi
+    echo "$sha  work/$name" | sha256sum -c -
+  done
+
 if [[ "$mode" != "--toolchains-only" ]]; then
   if [[ ! -f work/src.tgz ]]; then
     curl -fsSL --retry 4 "$(lock concord.archive)" -o work/src.tgz

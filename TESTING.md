@@ -2,7 +2,9 @@
 
 ## 构建当前版本
 
-从发布页下载同一版本的 `-source.zip` 和 `SHA256SUMS`，先核对摘要再解压。源码包包含控制器、模块、构建脚本和经校验的上游归档 `work/src.tgz`。GitHub 自动生成的源码快照不含这个归档。依赖版本和归档摘要见 [sources.lock.json](sources.lock.json)。
+从发布页下载同一版本的 `-source.zip` 和 `SHA256SUMS`，先核对摘要再解压。源码包包含控制器、模块、构建脚本和经校验的 `work/src.tgz`、`work/geoip.metadb`、`work/GeoSite.dat`。GitHub 自动生成的源码快照不含这三项，联网准备时由 `tools/ci_setup.sh` 下载并按 [sources.lock.json](sources.lock.json) 校验 SHA-256。
+
+当前安装 ZIP 有 16 个条目，源码 ZIP 有 162 个条目。地理数据来自 [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat/tree/041e1cb664ed8df4f91f9c329d07face2565a1ec)，其 [GPL-3.0 许可证](https://github.com/MetaCubeX/meta-rules-dat/blob/1c2632157e3aa3e80c66d0ac74a9bc620a61e18d/LICENSE) 与根目录 `LICENSE` 字节相同，安装包内另存为 `licenses/meta-rules-dat/LICENSE`。
 
 在 Ubuntu 24.04 上准备 Rust、Android NDK、Clang 和 Cargo 依赖。GitHub 托管环境的联网准备步骤见 [ci_setup.sh](tools/ci_setup.sh)，需要已安装的 rustup、jq、Android SDK 命令行工具和已接受的 SDK 许可。脚本通过 SDK Manager 安装锁定版本的 NDK，并为两个 Cargo 工程按锁文件获取依赖。准备完成后在源码根目录执行以下离线构建。
 
