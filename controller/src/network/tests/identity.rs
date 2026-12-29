@@ -41,10 +41,15 @@ fn access_plan() {
     assert!(got.apps.is_empty() && got.valid());
     a.mode = "include".into();
     a.enabled = true;
-    for package in ["test.old", "test.concord.shared", "system.low"] {
-        a.allow = vec![package.into()];
-        assert!(resolve(&a).is_err(), "{package}");
-    }
+    a.allow = vec![
+        "test.old".into(),
+        "test.concord.shared".into(),
+        "test.other".into(),
+    ];
+    let shared = resolve(&a).unwrap();
+    assert_eq!(ranges(&shared.apps), ["10001"]);
+    assert_eq!(shared.missing, ["test.old"]);
+    assert!(shared.check(&run).is_ok());
     a.allow.clear();
     assert!(resolve(&a).unwrap().apps.is_empty());
     let trailing = format!("{} {{}}", serde_json::to_string(&a).unwrap());
@@ -55,6 +60,25 @@ fn access_plan() {
         a.dns = invalid.into();
         assert!(parse(&a).is_err(), "{invalid}");
     }
+}
+
+#[test]
+fn allow_list_tracks_reinstalled_and_missing_packages() -> anyhow::Result<()> {
+    let p = parse_access(br#"{"network":"apps","enabled":true,"mode":"include","allow":["a.one","a.two"],"deny":[],"protect":true}"#)?;
+    let resolve = |packages: &str| p.resolve(&|_, _| Ok(packages.to_owned()), 17892, 11053);
+    let old = resolve("package:a.one uid:10042\npackage:a.two uid:10043")?;
+    let next = resolve("package:a.one uid:10046\npackage:another.app uid:10043")?;
+    assert!(old.same_listeners(&next) && !old.equal(&next));
+    assert_eq!(next.missing, ["a.two"]);
+    assert_eq!(ranges(&next.apps), ["10046"]);
+    let empty = resolve("package:another.app uid:10043")?;
+    assert!(empty.valid() && empty.apps.is_empty());
+    assert_eq!(empty.missing, p.allow);
+    replace_users("1234abcd", &empty, &|_, args| {
+        assert_eq!(args, ["*mangle\n-F CFR_1234abcd_U\nCOMMIT\n"]);
+        Ok(String::new())
+    })?;
+    Ok(())
 }
 
 // protection_test.go: TestGuardAccessRequiresExplicitScope

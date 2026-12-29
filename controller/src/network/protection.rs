@@ -12,10 +12,10 @@ mod tests;
 use crate::store::{Store, random_hex};
 use crate::wire::decode_strict;
 
-use super::access::{current_apps, valid_apps};
+use super::access::valid_apps;
 use super::journal::{IDENTITY, journal_field, valid_boot};
 use super::policy::{local_networks, valid_id};
-use super::{Identity, NetRun, Session, Target, boot_id, read_access};
+use super::{Identity, NetRun, Target, boot_id};
 
 pub const PROTECTION_FILE: &str = "protection.json";
 pub const NEXT_PROTECTION: &str = "protection.next";
@@ -293,44 +293,6 @@ pub fn commit_protection(store: &Store, on: bool, staged: bool, run: &NetRun<'_>
     }
     let _ = store.remove(FAULT);
     Ok(())
-}
-
-/// If Android recycled a UID, keep only the original identities that still
-/// match. Do not transfer coverage to any newly installed package.
-pub fn prune_protection(store: &Store, run: &NetRun<'_>) -> Result<()> {
-    let Some(p) = current(store, PROTECTION_FILE)? else {
-        return Ok(());
-    };
-    let keep = Target {
-        apps: current_apps(&p.apps, run)?.cloned().collect(),
-        ..Target::default()
-    };
-    let on = !keep.apps.is_empty();
-    let staged = prepare_protection(store, on, &keep, run)?;
-    commit_protection(store, on, staged, run)
-}
-
-pub fn inspect_protection(store: &Store, s: &Session, run: &NetRun<'_>) -> Result<()> {
-    let plan = read_access(store)?;
-    if !plan.protect {
-        ensure!(
-            !has_protection(store),
-            "仍有异常阻断待清理，请停止服务后再试"
-        );
-        return Ok(());
-    }
-    // Reinstall a missing hook before detaching the live proxy. Never add
-    // coverage outside the explicitly committed allow list.
-    ensure!(
-        plan.allow.len() == s.target.apps.len()
-            && s.target
-                .apps
-                .iter()
-                .all(|a| plan.allow.binary_search(&a.package).is_ok()),
-        "白名单与运行范围不一致，请重新应用"
-    );
-    let staged = prepare_protection(store, true, &s.target, run)?;
-    commit_protection(store, true, staged, run)
 }
 
 pub fn describe_protection(store: &Store, out: &mut Value) {

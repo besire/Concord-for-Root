@@ -120,20 +120,26 @@ def test(d):
         blocked(other, True, ports=(32001,))
         package_manager = d / "system/bin/cmd"
         saved = package_manager.read_bytes()
+        session = json.loads((home / "capture.json").read_bytes())["ID"]
         package_manager.write_bytes(
             saved.replace(app["package"].encode(), b"test.concord.reassigned")
         )
         try:
-            assert "身份" in run("inspect", fail=True)["error"]
-            assert run("status")["protection"] == dict(count=1, blocked=True)
-            request(selected, False, False)
+            checked = run("inspect")
+            assert checked["capture"]["missing"] == [app["package"]]
+            assert checked["protection"] == dict(count=1, blocked=False)
+            request(selected, False, True)
             request6(selected, False)
-            blocked(other)
-            blocked(other, True)
-            assert not (home / "capture.json").exists()
+            request(other, True, True)
+            blocked(other, True, ports=(32001,))
+            package_manager.write_bytes(saved.replace(b"uid:10100", b"uid:19999"))
+            assert run("inspect")["protection"] == dict(count=2, blocked=False)
+            request(19999, True, True)
+            request(selected, False, True)
+            assert json.loads((home / "capture.json").read_bytes())["ID"] == session
         finally:
             package_manager.write_bytes(saved)
-        assert run("restore")["protection"] == dict(count=2, blocked=False)
+        assert run("inspect")["protection"] == dict(count=2, blocked=False)
         request(selected, True, True)
         request(other, True, True)
         print("PASS recycled UID released without losing protection of other apps")

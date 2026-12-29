@@ -129,11 +129,12 @@ impl Controller {
         target: &Target,
         apply: impl FnOnce(&Writer<'_>, &Target) -> Result<()>,
     ) -> Result<()> {
+        let protect = plan.protect && !target.apps.is_empty();
         let mut staged = false;
         let writer = self.writer()?;
         let install = || {
             self.authorized(mode)?;
-            staged = network::prepare_protection(&self.store, plan.protect, target, writer.run)?;
+            staged = network::prepare_protection(&self.store, protect, target, writer.run)?;
             apply(&writer, target)?;
             if !self.store.exists(ACCESS_FILE) {
                 self.store.save_json(ACCESS_FILE, plan)?;
@@ -166,7 +167,7 @@ impl Controller {
         let _ = self.store.remove(FAULT);
         let _ = self.store.remove(INTERRUPTED);
         let _ = self.store.remove("route-event.json");
-        network::commit_protection(&self.store, plan.protect, staged, writer.run)
+        network::commit_protection(&self.store, protect, staged, writer.run)
     }
 
     pub fn boot(&self) -> Result<bool> {

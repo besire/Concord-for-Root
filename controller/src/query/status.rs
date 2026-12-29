@@ -122,6 +122,9 @@ impl Controller {
                 if t.ipv6 {
                     out["capture"]["ipv6"] = true.into();
                 }
+                if !t.missing.is_empty() {
+                    out["capture"]["missing"] = json!(t.missing);
+                }
                 if !session.ready || out["running"] != true {
                     out["networkFault"] = "请结束接管以清理残留规则".into();
                 }

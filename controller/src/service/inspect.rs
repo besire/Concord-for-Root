@@ -3,7 +3,8 @@
 use super::*;
 #[cfg(test)]
 use crate::network::CAPTURE_FILE;
-use crate::network::{Hits, IdentityChanged};
+use crate::network::{Hits, NEXT_PROTECTION};
+use anyhow::ensure;
 use serde_json::{Value, json};
 
 const UNFINISHED: &str = "上次接管未完成，请重新应用已保存的范围。";
@@ -68,35 +69,44 @@ impl Writer<'_> {
     }
 
     fn inspect(&self) -> Result<Hits> {
-        let session =
+        let mut session =
             network::read_session(self.store)?.ok_or_else(|| anyhow!("没有正在接管的应用"))?;
-        if let Err(e) = network::inspect_protection(self.store, &session, self.run) {
-            if e.is::<IdentityChanged>() {
-                return Err(self.interrupt(e));
+        let plan = network::read_access(self.store)?;
+        let ports = self.ctl.opts.ports;
+        let next = plan.resolve(self.run, ports.tproxy, ports.dns)?;
+        ensure!(
+            session.ready && session.target.same_listeners(&next),
+            "请重新应用已保存的范围"
+        );
+        ensure!(
+            plan.protect || !network::has_protection(self.store),
+            "仍有异常阻断待清理，请停止服务后再试"
+        );
+        let protect = plan.protect && !next.apps.is_empty();
+        let staged = network::prepare_protection(self.store, protect, &next, self.run)
+            .inspect_err(|_| {
+                let _ = self.store.save(GUARD_FAULT, b"1");
+            })?;
+        let changed = !session.target.equal(&next);
+        if changed && let Err(e) = self.update_users(&mut session, &next) {
+            if staged {
+                return Err(super::scope::joined(
+                    e,
+                    network::release_guard(self.store, NEXT_PROTECTION, self.run),
+                ));
             }
-            let _ = self.store.save(GUARD_FAULT, b"1");
             return Err(e);
         }
-        let _ = self.store.remove(GUARD_FAULT);
-        if let Err(e) = self.verify(&session) {
+        network::commit_protection(self.store, protect, staged, self.run)?;
+        if !changed && let Err(e) = self.verify(&session) {
             return Err(self.interrupt(e));
         }
         network::counters(&session, self.run)
     }
 
     fn interrupt(&self, error: anyhow::Error) -> anyhow::Error {
-        let mut detail = "转发检查失败，已中断接管。请检查网络设置后重新应用。";
-        let mut undo = self.cleanup(true);
-        if error.is::<IdentityChanged>() {
-            detail = "应用身份已变化，已中断接管。请检查应用名单后重新应用。";
-            if let Err(e) = network::prune_protection(self.store, self.run) {
-                let _ = self.store.save(GUARD_FAULT, b"1");
-                undo = Err(match undo {
-                    Ok(()) => e,
-                    Err(previous) => anyhow!("{previous}\n{e}"),
-                });
-            }
-        }
+        let detail = "转发检查失败，已中断接管。请检查网络设置后重新应用。";
+        let undo = self.cleanup(true);
         let _ = self.store.save(INTERRUPTED, detail.as_bytes());
         match undo {
             Ok(()) => anyhow!("{error}，已结束接管"),
@@ -112,23 +122,6 @@ mod tests {
     use crate::store::TestDir;
     use std::sync::mpsc;
     use std::time::Duration;
-
-    #[test]
-    fn app_identity_errors_survive_context() {
-        let target = Target {
-            apps: vec![Identity {
-                package: "one.app".into(),
-                uid: 10001,
-            }],
-            ..Target::default()
-        };
-        let error = target
-            .check(&|_, _| Ok("package:one.app uid:10002\n".into()))
-            .unwrap_err();
-        assert_eq!(error.to_string(), network::ERR_IDENTITY);
-        assert!(error.context("guard readback").is::<IdentityChanged>());
-        assert!(!anyhow!(network::ERR_IDENTITY).is::<IdentityChanged>());
-    }
 
     fn pending(count: usize) -> Result<Session> {
         let mut session = network::new_session(Target {

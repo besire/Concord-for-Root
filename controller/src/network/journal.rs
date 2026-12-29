@@ -66,7 +66,7 @@ pub(super) fn journal_field(key: &str, v: &Value) -> bool {
         "Count" | "uid" | "proxyPort" | "resolverPort" => v.is_i64(),
         "Ready" | "Batch" | "ipv6" => v.is_boolean(),
         "Target" | "filter" => v.is_object(),
-        "users" => v.is_array(),
+        "users" | "missing" => v.is_array(),
         "Apps" | "apps" => v
             .as_array()
             .is_some_and(|apps| apps.iter().all(|a| a.is_object() || a.is_null())),
@@ -85,6 +85,7 @@ pub fn read_session(store: &Store) -> Result<Option<Session>> {
         "resolverPort",
         "users",
         "apps",
+        "missing",
         "ipv6",
         "dns",
     ];

@@ -452,10 +452,10 @@ function brief(p) {
   if (!p.enabled) return "全部应用";
   if (p.mode === "include")
     return p.allow.length
-      ? "仅代理 " + p.allow.length + " 个应用"
+      ? "仅代理 " + p.allow.length + " 个所选应用的 UID"
       : "白名单为空 · 不代理应用";
   return p.deny.length
-    ? "排除 " + p.deny.length + " 个应用"
+    ? "排除 " + p.deny.length + " 个所选应用的 UID"
     : "黑名单为空 · 全部代理";
 }
 function editHeader() {
@@ -517,7 +517,7 @@ function paintNetwork() {
     local
       ? "切换到透明代理后可用。"
       : draft.protect
-        ? "保护白名单内 " + draft.allow.length + " 个应用，故障时阻止绕过核心。"
+        ? "按白名单应用的 UID 阻断，故障时防止绕过核心。"
         : {
             apps: "防止应用在代理中断后直接联网。点此设置白名单。",
             filters: "请先关闭网络过滤中的直连例外。",
@@ -601,7 +601,7 @@ function paintApps() {
     draft.network === "loopback"
       ? "当前仅本机代理。可先保存名单，再到网络中切换为透明代理。"
       : on
-        ? "含双开和工作资料。共享 UID 不参与接管。"
+        ? "含双开和工作资料。勾选共享 UID 的应用，会同时影响使用该 UID 的所有应用。"
         : "启用后可以用黑名单排除应用，或用白名单指定代理范围。",
   );
   editHeader();
@@ -637,7 +637,7 @@ function paintApps() {
           rows.length +
           " 个",
   );
-  const candidates = rows.filter((a) => !a.shared && !a.missing);
+  const candidates = rows.filter((a) => !a.missing);
   const all = () =>
     candidates.length > 0 && candidates.every((a) => selected.has(a.package));
   txt("allApps", all() ? "取消全选" : "全选");
@@ -696,8 +696,8 @@ function paintApps() {
         "",
         a.missing
           ? "已卸载 · 点此移除"
-          : a.shared && checked
-            ? "共享 UID · 点此移除"
+          : a.shared
+            ? "共享 UID " + a.uid + " · 同 UID 应用一并生效"
             : a.label === a.package
               ? "UID " + a.uid
               : a.package,
@@ -705,27 +705,21 @@ function paintApps() {
     );
     b.append(appIcon(a), desc);
     press(b, checked);
-    if (a.shared && !checked) {
-      b.disabled = true;
-      b.append(make("span", "shared", "共享 UID"));
-    } else {
-      const check = make("span", "mark");
-      check.append(icon("check"));
-      b.append(check);
-      b.onclick = () => {
-        if (busy || loading) return;
-        if (selected.has(a.package)) selected.delete(a.package);
-        else selected.add(a.package);
-        draft.enabled = true;
-        draft[listKey()] = [...selected].sort();
-        if (!on || filter === "selected" || a.missing || a.shared)
-          return paintApps();
-        press(b, selected.has(a.package));
-        txt("selectedFilter", "已选 " + selected.size);
-        txt("allApps", all() ? "取消全选" : "全选");
-        editHeader();
-      };
-    }
+    const check = make("span", "mark");
+    check.append(icon("check"));
+    b.append(check);
+    b.onclick = () => {
+      if (busy || loading) return;
+      if (selected.has(a.package)) selected.delete(a.package);
+      else selected.add(a.package);
+      draft.enabled = true;
+      draft[listKey()] = [...selected].sort();
+      if (!on || filter === "selected" || a.missing) return paintApps();
+      press(b, selected.has(a.package));
+      txt("selectedFilter", "已选 " + selected.size);
+      txt("allApps", all() ? "取消全选" : "全选");
+      editHeader();
+    };
     frag.append(b);
   }
   list.append(frag);
@@ -1434,7 +1428,7 @@ function serviceInfo() {
   const details = [
     blocked
       ? s.protection.count +
-        " 个白名单应用无法绕过核心连接公网。停止服务可恢复直连。"
+        " 个白名单 UID 无法绕过核心连接公网。停止服务可恢复直连。"
       : "",
     recovering
       ? "正在尝试恢复服务。手动停止会取消本次重试。"
@@ -1478,7 +1472,7 @@ function paint() {
   $("boot").hidden = !!s.unavailable;
   $("guardLive").hidden = !guarded || pending;
   if (guarded)
-    txt("guardLabel", "异常阻断已开启 · " + s.protection.count + " 个应用");
+    txt("guardLabel", "异常阻断已开启 · " + s.protection.count + " 个 UID");
   $("clearBoot").hidden = !s.enabled || !stopped || !manager.options().resume;
   $("homeControls").hidden = !live && !pending;
   document.querySelector("#homeControls .serviceActions").hidden = pending;
@@ -1621,6 +1615,8 @@ function paint() {
             : "当前没有应用进入透明代理。"
           : "启动后按所选范围代理应用的 " + familiesOf(p) + " 流量。",
   );
+  if (s.capture?.missing?.length)
+    $("hint").textContent += "白名单已跳过未安装的应用 " + s.capture.missing.join("、") + "。";
   $("hint").hidden = !$("hint").textContent;
   txt(
     "error",

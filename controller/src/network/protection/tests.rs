@@ -285,13 +285,17 @@ fn recycled_uid_is_pruned_only_after_both_new_hooks_are_verified() {
         Ok(String::new())
     };
 
-    assert!(prune_protection(store, &run).is_err());
+    let plan = crate::network::parse_access(br#"{"network":"apps","enabled":true,"mode":"include","protect":true,"allow":["test.concord.one","gone.app"],"deny":[]}"#).unwrap();
+    let target = plan.resolve(&run, 17892, 11053).unwrap();
+    assert_eq!(target.missing, ["gone.app"]);
+    assert!(prepare_protection(store, true, &target, &run).is_err());
     assert!(!store.exists(NEXT_PROTECTION));
     assert_eq!(store.read(PROTECTION_FILE).unwrap(), before);
     old.verify(&run).unwrap();
     assert!(live.borrow().iter().all(|rules| rules.len() == 1));
 
-    prune_protection(store, &run).unwrap();
+    let staged = prepare_protection(store, true, &target, &run).unwrap();
+    commit_protection(store, true, staged, &run).unwrap();
     let new = load(store, PROTECTION_FILE).unwrap().unwrap();
     assert!(new.ready && new.id != old.id);
     assert_eq!(new.apps, single().apps);

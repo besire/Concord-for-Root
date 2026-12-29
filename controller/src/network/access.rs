@@ -11,18 +11,6 @@ use super::filters::{Bypass, FILTER_FIELDS};
 use super::{NetRun, is_false};
 
 pub const ACCESS_FILE: &str = "access.json";
-pub const ERR_IDENTITY: &str = "应用身份已变化，请刷新列表再试";
-
-#[derive(Debug)]
-pub struct IdentityChanged;
-
-impl std::fmt::Display for IdentityChanged {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(ERR_IDENTITY)
-    }
-}
-
-impl std::error::Error for IdentityChanged {}
 
 const DEFAULT_TPROXY: u16 = 17892;
 const DEFAULT_DNS: u16 = 11053;
@@ -66,6 +54,8 @@ pub struct Target {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub users: Vec<u32>,
     pub apps: Vec<Identity>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
     #[serde(skip_serializing_if = "is_false")]
     pub ipv6: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -135,7 +125,12 @@ impl Target {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.users.is_empty() && self.apps.is_empty() && self.dns.is_empty()
+        // Keep an empty _U when a saved allow list has no installed apps.
+        // A later inspection can then restore reinstalled packages in place.
+        self.users.is_empty()
+            && self.apps.is_empty()
+            && self.missing.is_empty()
+            && self.dns.is_empty()
     }
 
     pub fn valid(&self) -> bool {
@@ -159,31 +154,25 @@ impl Target {
     }
 
     pub fn equal(&self, other: &Self) -> bool {
-        self.same_listeners(other) && self.users == other.users && self.apps == other.apps
+        self.same_listeners(other)
+            && self.users == other.users
+            && self.apps == other.apps
+            && self.missing == other.missing
     }
 
     pub fn check(&self, run: &NetRun<'_>) -> Result<()> {
         if !self.users.is_empty() || self.apps.is_empty() {
             return Ok(());
         }
+        let records = app_index(run, &android_users(run))?;
         ensure!(
-            current_apps(&self.apps, run)?.count() == self.apps.len(),
-            IdentityChanged
+            self.apps
+                .iter()
+                .all(|app| records.get(&app.package).is_some_and(|a| a.uid == app.uid)),
+            "应用身份已变化，请刷新列表再试"
         );
         Ok(())
     }
-}
-
-pub(super) fn current_apps<'a>(
-    apps: &'a [Identity],
-    run: &NetRun<'_>,
-) -> Result<impl Iterator<Item = &'a Identity>> {
-    let records = app_index(run, &android_users(run))?;
-    Ok(apps.iter().filter(move |app| {
-        records
-            .get(&app.package)
-            .is_some_and(|a| a.uid == app.uid && !a.shared)
-    }))
 }
 
 fn access_field(name: &str, value: &Value) -> bool {
@@ -399,20 +388,17 @@ impl AccessPlan {
         let include = self.enabled && self.mode == "include";
         let selected = if include { &self.allow } else { &self.deny };
         let mut apps = Vec::new();
+        let mut missing = Vec::new();
         if self.enabled && !selected.is_empty() {
             let records = app_index(run, &users)?;
             for name in selected {
-                if include {
-                    ensure!(
-                        records.get(name).is_some_and(|rec| !rec.shared),
-                        "名单中有已卸载或共享 UID 的应用，请到访问控制检查"
-                    );
-                }
                 if let Some(a) = records.get(name) {
                     apps.push(Identity {
                         package: a.package.clone(),
                         uid: a.uid,
                     });
+                } else if include {
+                    missing.push(name.clone());
                 }
             }
             apps.sort_by_key(|a| a.uid);
@@ -421,13 +407,14 @@ impl AccessPlan {
         if include {
             users.clear();
         }
-        if include && apps.is_empty() && self.dns != "device" {
+        if include && selected.is_empty() && self.dns != "device" {
             return Ok(Target::default());
         }
         Ok(Target {
             filter: self.filter.clone(),
             users,
             apps,
+            missing,
             ipv6: self.ipv6,
             dns: if self.dns == "device" {
                 self.dns.clone()
