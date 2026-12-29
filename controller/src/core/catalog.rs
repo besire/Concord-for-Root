@@ -151,10 +151,10 @@ impl Controller {
 
     pub(crate) fn sync_choice(&self) -> Result<()> {
         if crate::network::read_access(&self.store)?.dns == "device" {
-            let entry = if self.current_mode()? == "global" {
-                "GLOBAL".to_string()
-            } else {
-                config::primary_group(&self.store)
+            let entry = match self.current_mode()?.as_str() {
+                "direct" => return Ok(()),
+                "global" => "GLOBAL".to_string(),
+                _ => config::primary_group(&self.store),
             };
             self.sync_dns(&self.catalog()?, &entry)?;
         }

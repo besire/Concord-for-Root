@@ -74,6 +74,14 @@ impl Controller {
             .map_err(|_| anyhow!("请先加载配置"))?;
         let next = config::with_mode(&self.store, &self.opts, &old, mode)?;
         let live = self.pid().is_some();
+        // PATCH changes routing only. Entering or leaving direct mode also
+        // replaces the device DNS resolvers through the normal hot reload.
+        if live
+            && (mode == "direct") != (config::configured_mode(&old) == "direct")
+            && network::read_session(&self.store)?.is_some_and(|s| s.target.dns == "device")
+        {
+            return self.replace_checked(&next, &old);
+        }
         let apply = |key: &str| self.call("PATCH", "/configs", Some(&json!({"mode":key})));
         if live {
             apply(mode)?;

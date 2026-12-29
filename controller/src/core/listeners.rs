@@ -11,11 +11,8 @@ use serde_json::{Value, json};
 
 pub(super) const EGRESS: &str = "CFR-DNS-EGRESS";
 
-fn dns_overlay(ctl: &Controller, doc: &mut Value, target: &Target) -> Result<()> {
-    let layout = config::layout(doc)?;
-    let nodes = doc["proxies"]
-        .as_array()
-        .ok_or_else(|| anyhow!("设备 DNS 需要代理节点"))?;
+fn dns_egress(ctl: &Controller, doc: &mut Value, layout: &config::Layout) -> Result<()> {
+    let nodes = doc["proxies"].as_array().unwrap();
     let names: Vec<_> = nodes
         .iter()
         .filter(|n| {
@@ -30,16 +27,6 @@ fn dns_overlay(ctl: &Controller, doc: &mut Value, target: &Target) -> Result<()>
         (g.dynamic || !g.members.is_empty())
             && g.members.iter().all(|m| names.contains(&m.as_str()))
     };
-    ensure!(
-        !nodes
-            .iter()
-            .any(|n| matches!(n["name"].as_str(), Some("CFR-DNS" | EGRESS)))
-            && !layout
-                .groups
-                .iter()
-                .any(|g| matches!(g.name.as_str(), "CFR-DNS" | EGRESS)),
-        "内部 DNS 名称冲突"
-    );
     let picks = config::saved_choices(&ctl.store)?;
     let mut key = if config::mode_of(doc) == "global" {
         "GLOBAL"
@@ -95,25 +82,47 @@ fn dns_overlay(ctl: &Controller, doc: &mut Value, target: &Target) -> Result<()>
             .filter(|g| g.name != via && proxy_group(g))
             .map(|g| g.name.clone()),
     );
-    doc["proxies"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"name":"CFR-DNS","type":"dns"}));
     doc["proxy-groups"]
         .as_array_mut()
         .unwrap()
         .push(json!({"name":EGRESS,"type":"select","hidden":true,"proxies":exits}));
+    Ok(())
+}
+
+fn dns_overlay(ctl: &Controller, doc: &mut Value, target: &Target) -> Result<()> {
+    let layout = config::layout(doc)?;
+    let nodes = doc["proxies"]
+        .as_array()
+        .ok_or_else(|| anyhow!("设备 DNS 需要代理节点"))?;
+    ensure!(
+        !nodes
+            .iter()
+            .any(|n| matches!(n["name"].as_str(), Some("CFR-DNS" | EGRESS)))
+            && !layout
+                .groups
+                .iter()
+                .any(|g| matches!(g.name.as_str(), "CFR-DNS" | EGRESS)),
+        "内部 DNS 名称冲突"
+    );
+    doc["proxies"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name":"CFR-DNS","type":"dns"}));
     doc["ipv6"] = true.into();
     for (name, addr) in [("CFR-DNS4", "127.0.0.1"), ("CFR-DNS6", "::1")] {
         doc["listeners"].as_array_mut().unwrap().push(json!({"name":name,"type":"tproxy","listen":addr,"port":target.resolver_port(),"udp":true,"proxy":"CFR-DNS"}));
     }
     let direct = &ctl.opts.doh_domestic;
-    let remote: Vec<_> = ctl
-        .opts
-        .doh_foreign
-        .iter()
-        .map(|url| format!("{url}#{EGRESS}"))
-        .collect();
+    let nameservers = if config::mode_of(doc) == "direct" {
+        direct.clone()
+    } else {
+        dns_egress(ctl, doc, &layout)?;
+        ctl.opts
+            .doh_foreign
+            .iter()
+            .map(|url| format!("{url}#{EGRESS}"))
+            .collect()
+    };
     let mut policy = json!({"+.cn":direct});
     let cn = &doc["rule-providers"]["cn"];
     if cn["behavior"] == "domain"
@@ -130,7 +139,7 @@ fn dns_overlay(ctl: &Controller, doc: &mut Value, target: &Target) -> Result<()>
     doc["dns"] = json!({"enable":true,"ipv6":true,"enhanced-mode":"redir-host",
         "use-hosts":true,"use-system-hosts":false,"respect-rules":false,
         "default-nameserver":direct,"proxy-server-nameserver":direct,
-        "nameserver":remote,"nameserver-policy":policy});
+        "nameserver":nameservers,"nameserver-policy":policy});
     doc["hosts"] = json!(target.filter.host_map()?);
     Ok(())
 }
@@ -244,6 +253,10 @@ mod tests {
                 .get("dns")
                 .is_none()
         );
+        let direct = [b"mode: direct\n".as_slice(), bytes].concat();
+        let direct = config::decode(&ctl.overlay(&direct, &target)?)?;
+        assert_eq!(direct["dns"]["nameserver"], json!(ctl.opts.doh_domestic));
+        assert!(!direct.to_string().contains(EGRESS));
         assert_eq!(d["proxy-groups"][1]["proxies"][0], "A");
         assert!(d["dns"]["listen"].is_null());
         Ok(())
