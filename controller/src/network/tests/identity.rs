@@ -103,6 +103,27 @@ fn allow_list_tracks_reinstalled_and_missing_packages() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[test]
+fn locked_profile_does_not_hide_owner_apps() {
+    let run = |_: &str, args: &[&str]| match args {
+        ["user", "list"] => Ok("UserInfo{10:Work:30}".to_owned()),
+        [.., "--user", "10"] => Err(RunError::rejected("locked")),
+        [.., "--user", "0"] => Ok("package:a.app uid:10100".to_owned()),
+        _ => panic!("unexpected command"),
+    };
+    let plan = AccessPlan {
+        enabled: true,
+        mode: "include".into(),
+        allow: vec!["a.app".into(), "10:b.work".into()],
+        ..Default::default()
+    };
+    assert_eq!(list_apps(&run).unwrap()["apps"][0]["uid"], 10100);
+    let target = plan.resolve(&run, 17892, 11053).unwrap();
+    assert_eq!(target.apps[0].uid, 10100);
+    assert_eq!(target.missing, ["10:b.work"]);
+    assert!(list_apps(&|_, _| Err(RunError::rejected("denied"))).is_err());
+}
+
 // protection_test.go: TestGuardAccessRequiresExplicitScope
 #[test]
 fn guard_access_requires_explicit_scope() {

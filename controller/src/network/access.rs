@@ -317,7 +317,7 @@ fn app_index(run: &NetRun<'_>, ids: &[u32]) -> Result<BTreeMap<String, AppRecord
     let mut users = HashMap::new();
     let mut records = BTreeMap::new();
     for &user in ids {
-        let packages = run(
+        let Ok(packages) = run(
             "cmd",
             &[
                 "package",
@@ -327,8 +327,10 @@ fn app_index(run: &NetRun<'_>, ids: &[u32]) -> Result<BTreeMap<String, AppRecord
                 "--user",
                 &user.to_string(),
             ],
-        )
-        .map_err(|_| anyhow!("无法读取已安装应用，请检查模块权限后刷新"))?;
+        ) else {
+            ensure!(user != 0, "无法读取已安装应用，请检查模块权限后刷新");
+            continue;
+        };
         for line in packages.lines() {
             let mut fields = line.split_whitespace();
             let Some(name) = fields.next().and_then(|s| s.strip_prefix("package:")) else {
