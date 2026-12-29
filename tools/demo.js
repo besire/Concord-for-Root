@@ -169,17 +169,16 @@ const mockKSU = (() => {
     let outbound = mode === "direct" ? "DIRECT" : entry;
     for (let i = 0; groups[outbound] && i < 5; i++)
       outbound = groups[outbound].now;
-    const count = apps.filter(
-      (a) =>
-        !a.shared &&
-        (!access.enabled ||
-          (access.mode === "include"
-            ? access.allow.includes(a.packageName)
-            : !access.deny.includes(a.packageName))),
-    ).length;
+    const include = access.enabled && access.mode === "include";
+    const count = apps.filter((a) => access.enabled &&
+      (include ? access.allow : access.deny).includes(a.packageName)).length;
     const capture =
-      !paused && live && access.network === "apps" && count
-        ? { count, dns: access.dns === "device" ? "device" : "", ipv6: access.ipv6 }
+      !paused && live && access.network === "apps" && (!include || count || access.dns === "device")
+        ? {
+            ...(include ? { count } : { users: [0], excluded: count }),
+            dns: access.dns === "device" ? "device" : "",
+            ipv6: access.ipv6,
+          }
         : undefined;
     return {
       configured: !!active,

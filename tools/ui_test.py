@@ -29,6 +29,7 @@ window.ksu={...mockKSU,exec(cmd,opts,key){
  window[key]=(code,out)=>{
   if(!out)return cb(code,out);
   const data=JSON.parse(out);
+  if(data.access&&window.routeFailed)data.routeEvent={ok:false};
   if(data.access&&window.interrupted){
     if(op==="start")window.interrupted=false;
     else{delete data.capture;data.networkFault="转发检查失败";data.canReapply=true}
@@ -180,9 +181,13 @@ def main_path(browser):
     click(p, "#allApps")
     assert content(p, "selectedFilter") == "已选 2"
     click(p, "[data-filter=system]")
-    assert p.locator(".appItem:disabled").count() == 1
+    assert p.locator(".appItem:disabled").count() == 0
+    shared = p.locator('.appItem:has-text("共享 UID")')
+    shared.tap()
+    assert shared.get_attribute("aria-pressed") == "true"
+    shared.tap()
     click(p, "#allApps")
-    assert content(p, "selectedFilter") == "已选 6"
+    assert content(p, "selectedFilter") == "已选 7"
     click(p, "#allApps")
     click(p, "#selectedFilter")
     assert p.locator(".appItem").count() == 2
@@ -236,7 +241,12 @@ def main_path(browser):
     assert p.locator("#save").is_hidden()
     click(p, "#backBtn")
     click(p, "#tools [data-page=diagnose]")
+    p.evaluate("window.routeFailed = true")
+    click(p, "#refreshBtn")
+    p.locator('#error:has-text("自愈失败")').wait_for()
+    p.evaluate("window.routeFailed = false")
     click(p, "#inspect")
+    assert p.locator("#error").is_hidden()
     assert int(content(p, "tcpHits")) > 0
     assert "IPv6 命中 TCP 23" in content(p, "hitNote")
     click(p, "#probe")
@@ -790,7 +800,7 @@ def protection_path(browser):
     click(p, "#backBtn")
     nav(p, "overview")
     visible(p, "guardLive")
-    assert "1 个应用" in content(p, "guardLive")
+    assert "1 个 UID" in content(p, "guardLive")
     click(p, "#direct")
     button(p, "取消")
     assert p.locator("#rule").get_attribute("aria-pressed") == "true"

@@ -114,9 +114,16 @@ impl Controller {
             }
             Ok(Some(session)) => {
                 let t = &session.target;
-                out["capture"] = json!({"count":t.apps.len(),"dns":t.dns});
+                out["capture"] = if t.users.is_empty() {
+                    json!({"count":t.apps.len(),"dns":t.dns})
+                } else {
+                    json!({"users":t.users,"excluded":t.apps.len(),"dns":t.dns})
+                };
                 if t.ipv6 {
                     out["capture"]["ipv6"] = true.into();
+                }
+                if !t.missing.is_empty() {
+                    out["capture"]["missing"] = json!(t.missing);
                 }
                 if !session.ready || out["running"] != true {
                     out["networkFault"] = "请结束接管以清理残留规则".into();
@@ -130,6 +137,25 @@ impl Controller {
 mod tests {
     use super::*;
     use crate::store::TestDir;
+    #[test]
+    fn capture_reports_users_and_exclusions_instead_of_app_count() -> anyhow::Result<()> {
+        let dir = TestDir::new();
+        let ctl = Controller::new(dir.store.clone(), dir.store.path("bin/ctl"));
+        let target = network::Target {
+            users: vec![0, 10],
+            ..Default::default()
+        };
+        dir.store
+            .save_json(network::CAPTURE_FILE, &network::new_session(target)?)?;
+        let mut out = json!({});
+        ctl.describe_network(&mut out);
+        assert_eq!(
+            out["capture"],
+            json!({"users":[0,10],"excluded":0,"dns":""})
+        );
+        Ok(())
+    }
+
     #[test]
     fn reads_do_not_change_recovery_state() -> anyhow::Result<()> {
         let dir = TestDir::new();

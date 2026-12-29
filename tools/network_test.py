@@ -970,8 +970,6 @@ def test(d):
         assert snapshot() == conflict and run("status")["access"] == direct
         execute("ip", "-4", "rule", "del", "pref", "9000", "lookup", "17893")
         save_plan({**plan, "uid": other}, True)
-        save_plan({**plan, "allow": ["test.shared.one"]}, True)
-        save_plan({**plan, "allow": ["test.deleted"]}, True)
         with socket.socket(type=socket.SOCK_DGRAM) as holder:
             holder.bind(("127.0.0.1", 17892))
             assert "未就绪" in save_plan(plan, True)["error"]
@@ -979,7 +977,7 @@ def test(d):
         assert snapshot() == initial
         assert "capture" not in run("probe")
         print(
-            "PASS conflicting policy, unverified or changed UID and UDP-only port conflict"
+            "PASS conflicting policy, untrusted UID input and UDP-only port conflict"
         )
         s = save_plan(plan)
         info = {"count": 1, "dns": app["dns"]}
@@ -1143,15 +1141,22 @@ def test(d):
         reused_dns(other, 24756, True)
         request(selected, True, True)
         request(other, True, True)
-        assert save_plan({**both, "mode": "exclude"})["capture"]["count"] == 2
+        excluded = save_plan({**both, "mode": "exclude"})["capture"]
+        assert excluded == {"users": [0], "excluded": 1, "dns": app["dns"]}
         reused_dns(other, 24756, True)
         request(other, False, True)
         request(selected, True, True)
-        assert save_plan({**both, "enabled": False})["capture"]["count"] == 3
+        whole = save_plan({**both, "enabled": False})["capture"]
+        assert whole == {"users": [0], "excluded": 0, "dns": app["dns"]}
+        request(10103, True, True)
+        request(19999, True, True)
         request(other, True, True)
         request(selected, True, True)
         request(0, False, True)
-        save_plan({**both, "allow": ["test.shared.two"]}, True)
+        shared = save_plan({**both, "allow": ["test.shared.one", "test.shared.two", "test.deleted"]})
+        assert shared["capture"] == {**info, "missing": ["test.deleted"]}
+        request(10103, True, True)
+        request(selected, False, True)
         assert core_pid(home) == original
         print("PASS multi-select, exclusions, all eligible, core stayed live")
         assert save_plan({**plan, "allow": []})["capture"]["count"] == 0

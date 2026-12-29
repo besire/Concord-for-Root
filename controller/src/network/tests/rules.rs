@@ -196,6 +196,85 @@ fn local_route_must_be_first_and_unconditional_for_both_families() {
 }
 
 #[test]
+fn manual_inspection_requests_rebuild_when_only_mark_grows() -> anyhow::Result<()> {
+    let session = new_session(Target {
+        users: vec![0],
+        ..Target::default()
+    })?;
+    let target = &session.target;
+    let (rows, hooks) = target.tables()[0].plan(&policy(target, &session.id));
+    let dump = hooks
+        .into_iter()
+        .rev()
+        .chain(rows)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let marks = std::cell::Cell::new(0);
+    let run = |tool: &str, args: &[&str]| {
+        Ok(match (tool, args) {
+            ("ip", ["-4", "rule", "show"]) => {
+                "0: from all lookup local\n9000: from all fwmark 0x6000000/0xf000000 lookup 17892"
+                    .into()
+            }
+            ("ip", ["-4", "route", "show", ..]) => "local default dev lo proto 219".into(),
+            ("ip", ["-4", "route", "get", ..]) => "local 192.0.2.1 dev lo table 17892".into(),
+            ("iptables", [.., "-S"]) => dump.clone(),
+            ("iptables", [.., "-L", chain]) if chain.ends_with("_O") => {
+                marks.set(marks.get() + 1);
+                format!("{} 20 MARK tcp\n0 0 MARK udp", marks.get())
+            }
+            ("iptables", [.., "-L", chain]) if chain.ends_with("_I") => {
+                "0 0 TPROXY tcp\n0 0 TPROXY udp".into()
+            }
+            _ => panic!("{tool} {args:?}"),
+        })
+    };
+    verify_policy(&session, &run)?;
+    assert!(inspect_traffic(&session, &run)?.is_none());
+    assert_eq!(marks.get(), 2);
+    Ok(())
+}
+
+#[test]
+fn traffic_checks_compare_deltas_per_family_without_dns() -> anyhow::Result<()> {
+    let session = new_session(Target {
+        ipv6: true,
+        ..single()
+    })?;
+    for (marked, delivered, healthy) in [(40, 20, true), (41, 21, true), (41, 20, false)] {
+        let reads = std::cell::Cell::new(0);
+        let hits = inspect_traffic(&session, &|tool, args| {
+            let n = reads.get();
+            reads.set(n + 1);
+            let second = n >= 4;
+            let v6 = tool == "ip6tables";
+            let chain = args.last().unwrap();
+            if chain.ends_with("_O") {
+                let count = if second && v6 { marked } else { 40 };
+                return Ok(format!(
+                    "{count} 80 MARK 6 tcp dpt:!53\n0 0 MARK udp\n99 80 RETURN tcp"
+                ));
+            }
+            assert!(chain.ends_with("_I"));
+            let count = if !second {
+                20
+            } else if v6 {
+                delivered
+            } else {
+                25
+            };
+            let dns = if second { 10 } else { 0 };
+            Ok(format!(
+                "{count} 80 TPROXY tcp dpt:!53\n0 0 TPROXY 17\n{dns} 80 TPROXY 6 dpt:53\n0 0 TPROXY udp dpt:53"
+            ))
+        })?;
+        assert_eq!(hits.is_some(), healthy);
+        assert_eq!(reads.get(), 8);
+    }
+    Ok(())
+}
+
+#[test]
 fn numeric_and_named_hit_counters() {
     let session = Session {
         id: "1234abcd".into(),

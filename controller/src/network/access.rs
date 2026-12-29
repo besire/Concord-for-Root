@@ -11,24 +11,11 @@ use super::filters::{Bypass, FILTER_FIELDS};
 use super::{NetRun, is_false};
 
 pub const ACCESS_FILE: &str = "access.json";
-pub const ERR_IDENTITY: &str = "应用身份已变化，请刷新列表再试";
-
-#[derive(Debug)]
-pub struct IdentityChanged;
-
-impl std::fmt::Display for IdentityChanged {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(ERR_IDENTITY)
-    }
-}
-
-impl std::error::Error for IdentityChanged {}
 
 const DEFAULT_TPROXY: u16 = 17892;
 const DEFAULT_DNS: u16 = 11053;
 
-/// Only package names are preferences. A saved name never authorizes a UID
-/// until Android has confirmed that mapping is unique for that user.
+/// Preferences store package names. Android resolves them per user.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AccessPlan {
@@ -63,7 +50,12 @@ pub struct Target {
     pub proxy_port: u16,
     #[serde(skip_serializing_if = "is_zero")]
     pub resolver_port: u16,
+    /// Nonempty for whole-user ranges. In that case apps are exceptions.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub users: Vec<u32>,
     pub apps: Vec<Identity>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
     #[serde(skip_serializing_if = "is_false")]
     pub ipv6: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -132,13 +124,24 @@ impl Target {
         }
     }
 
+    pub fn is_empty(&self) -> bool {
+        // Keep an empty _U when a saved allow list has no installed apps.
+        // A later inspection can then restore reinstalled packages in place.
+        self.users.is_empty()
+            && self.apps.is_empty()
+            && self.missing.is_empty()
+            && self.dns.is_empty()
+    }
+
     pub fn valid(&self) -> bool {
         let (proxy, dns) = (self.proxy_port(), self.resolver_port());
         proxy >= 1024
             && dns >= 1024
             && proxy != dns
             && matches!(self.dns.as_str(), "" | "device")
-            && (valid_apps(&self.apps) || self.apps.is_empty() && self.dns == "device")
+            && !self.is_empty()
+            && self.users.iter().all(|&u| u <= (u32::MAX - 19999) / 100000)
+            && (self.apps.is_empty() || valid_apps(&self.apps))
             && self.filter.check().is_ok()
     }
 
@@ -151,28 +154,25 @@ impl Target {
     }
 
     pub fn equal(&self, other: &Self) -> bool {
-        self.same_listeners(other) && self.apps == other.apps
+        self.same_listeners(other)
+            && self.users == other.users
+            && self.apps == other.apps
+            && self.missing == other.missing
     }
 
     pub fn check(&self, run: &NetRun<'_>) -> Result<()> {
+        if !self.users.is_empty() || self.apps.is_empty() {
+            return Ok(());
+        }
+        let records = app_index(run, &android_users(run))?;
         ensure!(
-            current_apps(&self.apps, run)?.count() == self.apps.len(),
-            IdentityChanged
+            self.apps
+                .iter()
+                .all(|app| records.get(&app.package).is_some_and(|a| a.uid == app.uid)),
+            "应用身份已变化，请刷新列表再试"
         );
         Ok(())
     }
-}
-
-pub(super) fn current_apps<'a>(
-    apps: &'a [Identity],
-    run: &NetRun<'_>,
-) -> Result<impl Iterator<Item = &'a Identity>> {
-    let records = app_index(run)?;
-    Ok(apps.iter().filter(move |app| {
-        records
-            .get(&app.package)
-            .is_some_and(|a| a.uid == app.uid && !a.shared)
-    }))
 }
 
 fn access_field(name: &str, value: &Value) -> bool {
@@ -294,10 +294,10 @@ fn android_users(run: &NetRun<'_>) -> Vec<u32> {
     ids
 }
 
-fn app_index(run: &NetRun<'_>) -> Result<BTreeMap<String, AppRecord>> {
+fn app_index(run: &NetRun<'_>, ids: &[u32]) -> Result<BTreeMap<String, AppRecord>> {
     let mut users = HashMap::new();
     let mut records = BTreeMap::new();
-    for user in android_users(run) {
+    for &user in ids {
         let packages = run(
             "cmd",
             &[
@@ -347,9 +347,10 @@ fn app_index(run: &NetRun<'_>) -> Result<BTreeMap<String, AppRecord>> {
 }
 
 pub fn list_apps(run: &NetRun<'_>) -> Result<Value> {
-    let records = app_index(run)?;
+    let ids = android_users(run);
+    let records = app_index(run, &ids)?;
     let mut normal = HashSet::new();
-    for user in android_users(run) {
+    for user in ids {
         let third_party = run(
             "cmd",
             &[
@@ -383,37 +384,37 @@ impl AccessPlan {
         if self.network == "loopback" {
             return Ok(Target::default());
         }
-        let records = app_index(run)?;
-        ensure!(!records.is_empty(), "尚未取得本机应用，请解锁后重试");
-        let include = self.mode == "include";
+        let mut users = android_users(run);
+        let include = self.enabled && self.mode == "include";
         let selected = if include { &self.allow } else { &self.deny };
-        let mut approved = HashSet::new();
-        if self.enabled {
+        let mut apps = Vec::new();
+        let mut missing = Vec::new();
+        if self.enabled && !selected.is_empty() {
+            let records = app_index(run, &users)?;
             for name in selected {
-                ensure!(
-                    records.get(name).is_some_and(|rec| !rec.shared),
-                    "名单中有已卸载或共享 UID 的应用，请到访问控制检查"
-                );
-                approved.insert(name.as_str());
+                if let Some(a) = records.get(name) {
+                    apps.push(Identity {
+                        package: a.package.clone(),
+                        uid: a.uid,
+                    });
+                } else if include {
+                    missing.push(name.clone());
+                }
             }
+            apps.sort_by_key(|a| a.uid);
+            apps.dedup_by_key(|a| a.uid);
         }
-        let mut apps: Vec<Identity> = records
-            .into_values()
-            .filter(|a| {
-                !a.shared && (!self.enabled || approved.contains(a.package.as_str()) == include)
-            })
-            .map(|a| Identity {
-                package: a.package,
-                uid: a.uid,
-            })
-            .collect();
-        if apps.is_empty() && self.dns != "device" {
+        if include {
+            users.clear();
+        }
+        if include && selected.is_empty() && self.dns != "device" {
             return Ok(Target::default());
         }
-        apps.sort_unstable_by_key(|a| a.uid);
         Ok(Target {
             filter: self.filter.clone(),
+            users,
             apps,
+            missing,
             ipv6: self.ipv6,
             dns: if self.dns == "device" {
                 self.dns.clone()

@@ -120,20 +120,26 @@ def test(d):
         blocked(other, True, ports=(32001,))
         package_manager = d / "system/bin/cmd"
         saved = package_manager.read_bytes()
+        session = json.loads((home / "capture.json").read_bytes())["ID"]
         package_manager.write_bytes(
             saved.replace(app["package"].encode(), b"test.concord.reassigned")
         )
         try:
-            assert "身份" in run("inspect", fail=True)["error"]
-            assert run("status")["protection"] == dict(count=1, blocked=True)
-            request(selected, False, False)
+            checked = run("inspect")
+            assert checked["capture"]["missing"] == [app["package"]]
+            assert checked["protection"] == dict(count=1, blocked=False)
+            request(selected, False, True)
             request6(selected, False)
-            blocked(other)
-            blocked(other, True)
-            assert not (home / "capture.json").exists()
+            request(other, True, True)
+            blocked(other, True, ports=(32001,))
+            package_manager.write_bytes(saved.replace(b"uid:10100", b"uid:19999"))
+            assert run("inspect")["protection"] == dict(count=2, blocked=False)
+            request(19999, True, True)
+            request(selected, False, True)
+            assert json.loads((home / "capture.json").read_bytes())["ID"] == session
         finally:
             package_manager.write_bytes(saved)
-        assert run("restore")["protection"] == dict(count=2, blocked=False)
+        assert run("inspect")["protection"] == dict(count=2, blocked=False)
         request(selected, True, True)
         request(other, True, True)
         print("PASS recycled UID released without losing protection of other apps")
@@ -177,6 +183,19 @@ def test(d):
         assert run("restart")["protection"]["count"] == 1
         assert core_pid(home) != original
         print("PASS explicit disable, pause, resume and restart")
+
+        for name in ("disable", "remove"):
+            marker = d / mod.relative_to("/") / name
+            marker.touch()
+            wait_until(lambda: not (home / "control.sock").exists())
+            state = run("status")
+            assert state["enabled"] and not state["running"]
+            assert "capture" not in state and "protection" not in state
+            assert snapshot() == before
+            marker.unlink()
+            assert not run("status")["running"]
+            assert run("start")["protection"]["count"] == 1
+        print("PASS live disable and removal release all rules and retain boot intent")
 
         send("import", nodes)
         send("choose", json.dumps(dict(group="PROXY", name="B")))

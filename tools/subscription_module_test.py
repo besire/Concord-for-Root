@@ -78,7 +78,9 @@ def test(d):
         with without_extensions(d, "addrtype", "CT"):
             try:
                 default = run("start")
-                assert default["running"] and default["capture"]["count"] == 3
+                assert default["running"] and default["capture"] == {
+                    "users": [0], "excluded": 0, "dns": ""
+                }
                 assert (
                     not default["access"]["enabled"]
                     and run("status")["access"]["network"] == "apps"

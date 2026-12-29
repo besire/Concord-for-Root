@@ -85,10 +85,12 @@ pub fn charge(store: &Store, now: i64) -> Result<Vec<i64>> {
 }
 
 impl Controller {
+    pub(crate) fn module_dir(&self) -> Option<&std::path::Path> {
+        self.core.parent()?.parent()
+    }
+
     pub fn module_disabled(&self) -> bool {
-        self.core
-            .parent()
-            .and_then(|dir| dir.parent())
+        self.module_dir()
             .is_some_and(|dir| dir.join("disable").exists() || dir.join("remove").exists())
     }
     pub fn restart_wanted(&self) -> bool {
