@@ -624,3 +624,50 @@ fn quarantine_import_keeps_only_available_members() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn subscription_schedule_and_failed_update() -> Result<()> {
+    let f = Fixture::new();
+    let url = "https://example.test/sub";
+    f.reply(url, "", &source("A"), "");
+    f.run(
+        "add",
+        json!({"link":url, "name":"Remote", "updateHours":12}),
+    )?;
+    let id = f.public()["active"].clone();
+    let due = |seconds| due_subscriptions(f.store(), f.updated_at() + seconds);
+    assert!(due(12 * 3600 - 1)?.is_empty());
+    assert_eq!(due(12 * 3600)?, [id.as_str().unwrap()]);
+    for invalid in [json!(1), json!(48), json!("12")] {
+        assert!(
+            f.run(
+                "edit",
+                json!({"id":id,"name":"Remote","updateHours":invalid})
+            )
+            .is_err()
+        );
+    }
+    f.run(
+        "edit",
+        json!({"id":id,"name":"Remote","updateHours":24, "viaCurrent":true}),
+    )?;
+    assert!(due(12 * 3600)?.is_empty());
+    assert_eq!(due(24 * 3600)?.len(), 1);
+    let before = f.store().read("profiles.json")?;
+    let mut seen = false;
+    let result = command_with(
+        &f,
+        "sync",
+        &json_bytes(&json!({"id":id})),
+        &mut |link, _, via| {
+            seen = via && link == url;
+            anyhow::bail!("offline")
+        },
+    );
+    assert!(seen && result.is_err());
+    assert_eq!(f.store().read("profiles.json")?, before);
+    f.run("edit", json!({"id":id,"name":"Remote","updateHours":0}))?;
+    assert!(due(48 * 3600)?.is_empty());
+    assert!(f.public()["profiles"][0].get("updateHours").is_none());
+    Ok(())
+}

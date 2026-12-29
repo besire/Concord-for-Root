@@ -105,7 +105,7 @@ impl Controller {
         result
     }
 
-    fn download(
+    pub(crate) fn download(
         &self,
         command: &mut Option<File>,
         link: &str,

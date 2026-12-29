@@ -592,6 +592,7 @@ const manager = (() => {
         assign("editLink", "");
         assign("editAgent", p.agent);
         check("editVia", !!p.viaCurrent);
+        assign("editHours", p.updateHours || 0);
         $("editRemote").hidden = !p.remote;
         txt(
           "metaSummary",
@@ -675,6 +676,7 @@ const manager = (() => {
             link: value("editLink").trim(),
             agent: value("editAgent").trim(),
             viaCurrent: checked("editVia"),
+            updateHours: Number(value("editHours")),
           },
         };
       case "rules":

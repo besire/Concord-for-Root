@@ -86,6 +86,8 @@ fn valid_digest(hash: &str) -> bool {
 pub(super) struct Item {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     via_current: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    update_hours: Option<u8>,
     #[serde(skip_serializing_if = "String::is_empty")]
     agent: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -180,6 +182,9 @@ impl Item {
         if !self.skipped.is_empty() {
             info["skipped"] = json!(self.skipped);
         }
+        if let Some(hours) = self.update_hours {
+            info["updateHours"] = hours.into();
+        }
         if self.via_current {
             info["viaCurrent"] = true.into();
         }
@@ -209,6 +214,7 @@ impl Library {
         let fields = [
             "Active",
             "ViaCurrent",
+            "UpdateHours",
             "Items",
             "Back",
             "Agent",
@@ -337,6 +343,20 @@ pub fn migrate_before_use(rt: &impl Runtime) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn due_subscriptions(store: &Store, now: i64) -> Result<Vec<String>> {
+    Ok(Library::load(store)?
+        .items
+        .into_iter()
+        .filter(|item| {
+            !item.link.is_empty()
+                && item
+                    .update_hours
+                    .is_some_and(|h| item.updated <= now - i64::from(h) * 3600)
+        })
+        .map(|item| item.id)
+        .collect())
+}
+
 pub fn primary_group(store: &Store) -> String {
     Library::load(store)
         .ok()
@@ -401,6 +421,8 @@ struct Request {
     id: String,
     #[serde(rename = "viaCurrent")]
     via_current: Option<bool>,
+    #[serde(rename = "updateHours")]
+    update_hours: Option<u8>,
     name: String,
     link: String,
     agent: String,
@@ -488,6 +510,11 @@ fn add(rt: &impl Runtime, req: Request, sample: bool, fetch: Fetch<'_>) -> Resul
     // not silently fall back to direct when the current service is offline.
     if !item.link.is_empty() {
         let prior = lib.items.iter().find(|p| p.link == item.link);
+        item.update_hours = req
+            .update_hours
+            .or_else(|| prior.and_then(|p| p.update_hours))
+            .or(item.update_hours)
+            .filter(|&h| h != 0);
         item.via_current = req
             .via_current
             .unwrap_or_else(|| prior.map_or(item.via_current, |p| p.via_current));
@@ -553,12 +580,22 @@ fn add(rt: &impl Runtime, req: Request, sample: bool, fetch: Fetch<'_>) -> Resul
 }
 
 fn edit(rt: &impl Runtime, action: &str, data: &[u8], fetch: Fetch<'_>) -> Result<()> {
-    const REQUEST: &[&str] = &["id", "name", "agent", "link", "content", "viaCurrent"];
+    const REQUEST: &[&str] = &[
+        "id",
+        "name",
+        "agent",
+        "link",
+        "content",
+        "viaCurrent",
+        "updateHours",
+    ];
     let mut req: Request = decode_scoped(
         data,
         REQUEST,
         |key, v| {
-            if key == "viaCurrent" {
+            if key == "updateHours" {
+                matches!(v.as_u64(), Some(0 | 12 | 24))
+            } else if key == "viaCurrent" {
                 v.is_boolean()
             } else {
                 v.is_string()
@@ -612,10 +649,13 @@ fn edit(rt: &impl Runtime, action: &str, data: &[u8], fetch: Fetch<'_>) -> Resul
             }
             item.name = req.name;
             item.agent = req.agent;
-            if !item.link.is_empty()
-                && let Some(via) = req.via_current
-            {
-                item.via_current = via;
+            if !item.link.is_empty() {
+                if let Some(hours) = req.update_hours {
+                    item.update_hours = (hours != 0).then_some(hours);
+                }
+                if let Some(via) = req.via_current {
+                    item.via_current = via;
+                }
             }
             if let Some(back) = &mut lib.back
                 && back.id == item.id
@@ -624,6 +664,7 @@ fn edit(rt: &impl Runtime, action: &str, data: &[u8], fetch: Fetch<'_>) -> Resul
                 back.name.clone_from(&item.name);
                 back.agent.clone_from(&item.agent);
                 back.via_current = item.via_current;
+                back.update_hours = item.update_hours;
             }
             lib.save(store)
         }

@@ -3,6 +3,7 @@
 import gzip
 import ssl
 import subprocess
+import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
@@ -277,8 +278,33 @@ def provider_groups(ctl, server, base):
     print("PASS provider-only import, HTTPS download, type and group filters, live reload")
 
 
+def scheduled(ctl, server, base):
+    trust(ctl)
+    ctl("access", LOOPBACK)
+    key = ctl("add", {"link": base + "/scheduled", "updateHours": 12})["active"]
+    ctl("edit", {"id": key, "name": "Scheduled", "viaCurrent": True})
+    index = ctl.read("profiles.json")
+    index["Items"][0]["Updated"] -= 12 * 3600
+    ctl.write("profiles.json", index)
+    server.profile = nodes.replace("name: B", "name: Fresh").encode()
+    assert len(server.requests) == 1
+    ctl("start")
+    for _ in range(100):
+        events = ctl("history")["events"]
+        if events[-1]["action"] == "sync":
+            break
+        time.sleep(0.05)
+    assert events[-1]["action"] == "sync" and events[-1]["ok"], events
+    status = ctl("status")
+    assert status["group"]["all"] == ["A", "Fresh"]
+    assert status["profiles"][0]["updateHours"] == 12
+    assert len(server.requests) == 2
+    ctl("stop")
+    print("PASS supervisor syncs an overdue subscription through the running proxy")
+
+
 def main():
-    for case in (transport, lifecycle, provider_groups):
+    for case in (transport, lifecycle, provider_groups, scheduled):
         with controller() as ctl, endpoint(ctl) as (server, base):
             case(ctl, server, base)
 

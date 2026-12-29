@@ -371,6 +371,7 @@ const mockKSU = (() => {
       p.name = q.name;
       p.agent = q.agent;
       p.viaCurrent = !!q.viaCurrent;
+      p.updateHours = q.updateHours;
     }
     if (action === "pause") paused = true;
     if (["restore", "resume", "start", "stop", "restart"].includes(action))
@@ -423,6 +424,7 @@ const mockKSU = (() => {
           sample,
           remote: !!(req.remote || req.link),
           viaCurrent: !!req.viaCurrent,
+          updateHours: req.updateHours,
           agent: req.agent || "",
           nodes: sample ? 0 : 8,
           updated: when,

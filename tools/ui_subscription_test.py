@@ -36,6 +36,8 @@ def test_sync(browser):
     click(p, "#create")
     p.fill("#link", "https://example.invalid/?key=private-sub")
     p.fill("#newName", "第二份")
+    assert p.input_value("#newHours") == "0"
+    p.select_option("#newHours", "12")
     click(p, "#newVia")
     click(p, "#fetchBtn")
     visible(p, "overview")
@@ -44,12 +46,15 @@ def test_sync(browser):
     button(p, "编辑配置")
     assert p.locator("#editVia").get_attribute("aria-checked") == "true"
     assert p.input_value("#editLink") == ""
+    assert p.input_value("#editHours") == "12"
+    p.select_option("#editHours", "24")
     click(p, "#editVia")
     click(p, "#save")
     visible(p, "config")
     click(p, ".profile.active .round:last-child")
     button(p, "编辑配置")
     assert p.locator("#editVia").get_attribute("aria-checked") == "false"
+    assert p.input_value("#editHours") == "24"
     click(p, "#backBtn")
     p.evaluate("window.holdNext='sync'")
     click(p, "#syncAll")

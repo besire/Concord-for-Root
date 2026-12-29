@@ -439,6 +439,13 @@
                 maxlength="180"
                 spellcheck="false"
             /></label>
+            <label class="field" for="newHours">自动更新 · 仅服务运行时
+              <select id="newHours">
+                <option value="0">关闭</option>
+                <option value="12">每 12 小时</option>
+                <option value="24">每 24 小时</option>
+              </select>
+            </label>
             <button id="newVia" class="row" role="switch" aria-checked="false">
               <span class="desc"
                 ><b>经当前配置更新</b
@@ -1325,6 +1332,13 @@
                 maxlength="180"
                 spellcheck="false"
             /></label>
+            <label class="field" for="editHours">自动更新 · 仅服务运行时
+              <select id="editHours">
+                <option value="0">关闭</option>
+                <option value="12">每 12 小时</option>
+                <option value="24">每 24 小时</option>
+              </select>
+            </label>
             <button id="editVia" class="row" role="switch" aria-checked="false">
               <span class="desc"
                 ><b>经当前配置更新</b

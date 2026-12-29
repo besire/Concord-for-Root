@@ -1195,6 +1195,7 @@ function paintConfig() {
         updating ? "正在更新…" : "更新于 " + stamp,
       ),
     );
+    if (p.updateHours) detail.append(make("small", "", "每 " + p.updateHours + " 小时更新"));
     if (p.skipped?.length)
       detail.append(make("small", "", "已跳过 " + p.skipped.join("、")));
     if (p.quota) detail.append(make("small", "quota", manager.quota(p)));
@@ -1288,6 +1289,7 @@ $("fetchBtn").onclick = () => {
       name: $("newName").value.trim(),
       link,
       agent: $("newAgent").value.trim(),
+      updateHours: Number($("newHours").value),
       viaCurrent:
         $("newVia").getAttribute("aria-checked") === "true" || undefined,
     }),
@@ -1527,6 +1529,7 @@ function paint() {
     "link",
     "newName",
     "newVia",
+    "newHours",
     "newAgent",
   ])
     $(id).disabled = busy || adding || $(id).dataset.readonly === "true";
@@ -1865,6 +1868,7 @@ function show(id) {
   if (from === "add") {
     $("newName").value = $("link").value = $("pasteContent").value = "";
     $("local").value = "";
+    $("newHours").value = "0";
     $("newVia").setAttribute("aria-checked", "false");
   }
   if (from === "apps") {
