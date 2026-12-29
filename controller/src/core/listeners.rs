@@ -27,7 +27,10 @@ fn dns_overlay(ctl: &Controller, doc: &mut Value, target: &Target) -> Result<()>
         })
         .filter_map(|n| n["name"].as_str())
         .collect();
-    ensure!(!names.is_empty(), "设备 DNS 需要代理节点");
+    let proxy_group = |g: &config::GroupSpec| {
+        (g.dynamic || !g.members.is_empty())
+            && g.members.iter().all(|m| names.contains(&m.as_str()))
+    };
     ensure!(
         !nodes
             .iter()
@@ -49,7 +52,7 @@ fn dns_overlay(ctl: &Controller, doc: &mut Value, target: &Target) -> Result<()>
             break;
         };
         // Follow a pure proxy group directly so automatic and manual changes take effect.
-        if !g.members.is_empty() && g.members.iter().all(|m| names.contains(&m.as_str())) {
+        if proxy_group(g) {
             break;
         }
         let Some(next) = picks
@@ -62,13 +65,26 @@ fn dns_overlay(ctl: &Controller, doc: &mut Value, target: &Target) -> Result<()>
         };
         key = next;
     }
-    let valid = names.contains(&key)
-        || layout.groups.iter().any(|g| {
-            g.name == key
-                && !g.members.is_empty()
-                && g.members.iter().all(|m| names.contains(&m.as_str()))
-        });
-    let via = if valid { key } else { names[0] };
+    let via = if names.contains(&key)
+        || layout
+            .groups
+            .iter()
+            .any(|g| g.name == key && proxy_group(g))
+    {
+        key
+    } else {
+        names
+            .first()
+            .copied()
+            .or_else(|| {
+                layout
+                    .groups
+                    .iter()
+                    .find(|g| g.dynamic)
+                    .map(|g| g.name.as_str())
+            })
+            .ok_or_else(|| anyhow!("设备 DNS 需要代理节点"))?
+    };
     // Keep the initial choice first. Live changes of mixed groups can switch
     // this selector without closing listeners or reloading all providers.
     let mut exits = vec![via.to_owned()];
@@ -77,11 +93,7 @@ fn dns_overlay(ctl: &Controller, doc: &mut Value, target: &Target) -> Result<()>
         layout
             .groups
             .iter()
-            .filter(|g| {
-                g.name != via
-                    && !g.members.is_empty()
-                    && g.members.iter().all(|m| names.contains(&m.as_str()))
-            })
+            .filter(|g| g.name != via && proxy_group(g))
             .map(|g| g.name.clone()),
     );
     doc["proxies"]

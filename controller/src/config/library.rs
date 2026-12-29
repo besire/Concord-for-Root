@@ -435,7 +435,7 @@ fn check_selections(store: &Store, next: &[u8]) -> Result<()> {
         };
         ensure!(
             proposed.groups.iter().any(|g| g.name == group.name
-                && g.members.contains(pick)
+                && (g.dynamic || g.members.contains(pick))
                 && (g.kind == group.kind
                     || matches!(
                         g.kind.as_str(),

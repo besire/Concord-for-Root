@@ -946,7 +946,9 @@ function paintGroups() {
   txt(
     "groupNote",
     !names.length
-      ? "没有匹配的节点"
+      ? offline && !g.all.length
+        ? "启动服务后由核心加载节点"
+        : "没有匹配的节点"
       : groupStatus(g, diverted) + " · " + names.length + " 项",
   );
   const timed = (n) =>

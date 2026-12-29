@@ -1,0 +1,12 @@
+proxy-providers:
+  remote:
+    type: http
+    url: https://example.test/nodes
+    path: ./discarded.yaml
+    interval: 3600
+    exclude-type: http
+proxy-groups:
+  - {name: Main, type: select, use: [remote]}
+  - {name: All, type: url-test, include-all-providers: true, filter: '^(?!.*Trial).*US'}
+rules:
+  - MATCH,Main

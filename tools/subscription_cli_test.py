@@ -16,7 +16,7 @@ from ctl_fixture import (
     file_snapshot,
     offline,
 )
-from smoke import nodes
+from smoke import ROOT, nodes
 
 TOKEN = "test-only-query-value"
 DOWNLOAD = "下载失败，请检查网络或导入本地文件"
@@ -256,8 +256,29 @@ def lifecycle(ctl, server, base):
     )
 
 
+def provider_groups(ctl, server, base):
+    trust(ctl)
+    ctl("access", LOOPBACK)
+    server.profile = b"""proxies:
+  - {name: US, type: socks5, server: 192.0.2.1, port: 1080}
+  - {name: USTrial, type: socks5, server: 192.0.2.2, port: 1080}
+  - {name: Excluded, type: http, server: 192.0.2.3, port: 8080}
+  - {name: Unbundled, type: easytier}
+"""
+    profile = (ROOT / "controller/src/config/fixtures/providers.yaml").read_text()
+    ctl("import", profile.replace("https://example.test", base))
+    assert ctl("groups")["groups"]["Main"]["all"] == []
+    ctl("start")
+    assert ctl("reload")["running"]
+    groups = ctl("groups")["groups"]
+    assert groups["Main"]["all"] == ["US", "USTrial"]
+    assert groups["All"]["all"] == ["US"]
+    ctl("stop")
+    print("PASS provider-only import, HTTPS download, type and group filters, live reload")
+
+
 def main():
-    for case in (transport, lifecycle):
+    for case in (transport, lifecycle, provider_groups):
         with controller() as ctl, endpoint(ctl) as (server, base):
             case(ctl, server, base)
 

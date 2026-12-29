@@ -98,7 +98,9 @@ impl Controller {
         for spec in &layout.groups {
             let key = &spec.name;
             let mut group = catalog
-                .group(key)
+                .proxies
+                .get(key)
+                .filter(|g| g.all.is_some())
                 .ok_or_else(|| anyhow!("核心未返回配置中的代理组"))?
                 .clone();
             group.hidden = spec.hidden;
@@ -252,9 +254,13 @@ impl Controller {
             let current = self.catalog();
             if let Ok(c) = &current
                 && layout.groups.iter().all(|spec| {
-                    c.proxies
-                        .get(&spec.name)
-                        .is_some_and(|g| spec.members == g.members())
+                    c.proxies.get(&spec.name).is_some_and(|g| {
+                        if spec.dynamic {
+                            g.all.is_some()
+                        } else {
+                            spec.members == g.members()
+                        }
+                    })
                 })
             {
                 if layout

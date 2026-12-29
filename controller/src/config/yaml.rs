@@ -125,7 +125,12 @@ pub(super) fn document(bytes: &[u8], inline: bool) -> Result<Document> {
         result.hints.children.retain(|key, _| {
             matches!(
                 key.as_str(),
-                "proxies" | "proxy-groups" | "rules" | "proxy-providers" | "rule-providers"
+                "proxies"
+                    | "proxy-groups"
+                    | "rules"
+                    | "sub-rules"
+                    | "proxy-providers"
+                    | "rule-providers"
             )
         });
     }

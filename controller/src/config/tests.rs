@@ -518,3 +518,63 @@ fn bom_and_directive_compatibility() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn provider_and_chain_imports() -> Result<()> {
+    let dir = TestDir::new();
+    let store = &dir.store;
+    let mut ctl = crate::Controller::new(store.clone(), store.path("ctl"));
+    ctl.core = std::fs::canonicalize(
+        std::env::var_os("CFR_TEST_CORE").unwrap_or_else(|| "../work/concord".into()),
+    )?;
+    command(&ctl, "import", include_bytes!("fixtures/chain.yaml"))?;
+    let doc = decode(&store.read("active.yaml")?)?;
+    assert_eq!(doc["proxies"][1]["dialer-proxy"], "Relay");
+    assert_eq!(doc["rules"][4], "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT");
+    for invalid in ["MATCH,unknown", "RULE-SET,missing,DIRECT"] {
+        assert!(
+            command(
+                &ctl,
+                "import",
+                format!("{}\nrules: ['{invalid}']", source("A")).as_bytes()
+            )
+            .is_err()
+        );
+    }
+    command(&ctl, "import", include_bytes!("fixtures/providers.yaml"))?;
+    let active = store.read("active.yaml")?;
+    let doc = decode(&active)?;
+    assert!(doc["proxy-providers"]["remote"].get("path").is_none());
+    assert_eq!(doc["proxy-groups"][1]["filter"], "^(?!.*Trial).*US");
+    let remote = &doc["proxy-providers"]["remote"];
+    assert_eq!(remote["exclude-type"], "http|easytier|tailscale");
+    assert_eq!(remote["override"]["interface-name"], "");
+    assert_eq!(remote["override"]["routing-mark"], 0);
+    let view = ctl.groups()?;
+    assert_eq!(view["groups"]["Main"]["all"], json!([]));
+    assert!(!view.to_string().contains("example.test"));
+    let target = crate::network::Target {
+        dns: "device".into(),
+        ipv6: true,
+        ..Default::default()
+    };
+    let overlay = ctl.overlay(&active, &target)?;
+    assert_eq!(decode(&overlay)?["proxy-groups"][3]["proxies"][0], "Main");
+    store.save("startup.yaml", &overlay)?;
+    ctl.validate("startup.yaml")
+}
+
+#[test]
+fn update_from_static_to_provider_group() -> Result<()> {
+    let fixture = Fixture::new();
+    let url = "https://example.test/sub";
+    fixture.reply(url, "", include_str!("fixtures/chain.yaml"), "");
+    fixture.reply(url, "", include_str!("fixtures/providers.yaml"), "");
+    fixture.run("add", json!({"link":url}))?;
+    let runtime = Store::new(fixture.store().path("runtime"));
+    runtime.init()?;
+    runtime.save_json("selected.bin", &json!({"Main":"Exit"}))?;
+    fixture.run("sync", json!({"id":fixture.public()["active"]}))?;
+    assert_eq!(fixture.public()["profiles"][0]["nodes"], 0);
+    Ok(())
+}
