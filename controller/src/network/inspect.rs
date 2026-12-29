@@ -1,5 +1,5 @@
 //! Only manual inspection samples traffic. Route events verify policy alone.
-//! The fast status snapshot never executes firewall or routing commands.
+//! Once access.json is saved, status needs no firewall or routing commands.
 
 use anyhow::{Result, anyhow, ensure};
 use serde::Serialize;

@@ -282,6 +282,8 @@ pub fn read_access(store: &Store) -> Result<AccessPlan> {
         store.exists("enabled") || (store.exists("active.yaml") && !store.exists("profiles.json"));
     Ok(AccessPlan {
         network: if old { "loopback" } else { "apps" }.into(),
+        // /proc/net/ip6_tables_names lists active legacy tables only.
+        ipv6: !old && super::system_run("ip6tables", &["-t", "mangle", "-S", "PREROUTING"]).is_ok(),
         mode: "exclude".into(),
         dns: "system".into(),
         ..AccessPlan::default()

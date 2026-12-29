@@ -18,6 +18,7 @@ from network_test import (
     nodes,
     other,
     request,
+    request6,
     selected,
     without_extensions,
 )
@@ -29,7 +30,7 @@ from subscription_race_test import STALE
 
 def test(d):
     with (
-        isolated(d) as (runtime, snapshot, *_),
+        isolated(d) as (runtime, snapshot, v6, *_),
         endpoint(SimpleNamespace(root=d)) as (server, url),
     ):
         run, send, _, _, home, _, env = runtime
@@ -40,6 +41,11 @@ def test(d):
         assert script(runtime, "service.sh") is None
         fresh = run("status")
         assert not any(fresh[key] for key in ("configured", "enabled", "running"))
+        assert fresh["access"].get("ipv6", False) == v6
+        ip6 = d / "system/bin/ip6tables"
+        hidden = ip6.rename(ip6.with_suffix(".off"))
+        assert not run("status")["access"].get("ipv6")
+        hidden.rename(ip6)
         link = json.dumps({"link": url + "/first", "name": "First"})
         server.profile = b"socks5://host:1080#OK\nss://broken"
         assert "第 2 行" in send("add", link, fail=True)["error"]
@@ -78,9 +84,11 @@ def test(d):
         with without_extensions(d, "addrtype", "CT"):
             try:
                 default = run("start")
-                assert default["running"] and default["capture"] == {
-                    "users": [0], "excluded": 0, "dns": ""
-                }
+                capture = {"users": [0], "excluded": 0, "dns": ""}
+                if v6:
+                    capture["ipv6"] = True
+                    request6(selected, True, node=True)
+                assert default["running"] and default["capture"] == capture
                 assert (
                     not default["access"]["enabled"]
                     and run("status")["access"]["network"] == "apps"

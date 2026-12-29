@@ -47,7 +47,7 @@ window.ksu={...mockKSU,exec(cmd,opts,key){
     }
   }
   if(data.events&&window.recoveryEvents)data.events.push(...window.recoveryEvents)
-  if(data.access&&window.startEmpty){data.configured=false;data.profiles=[];data.access.enabled=false;data.running=data.enabled=data.supervised=false;delete data.capture}
+  if(data.access&&window.startEmpty){data.configured=false;data.profiles=[];data.access.enabled=false;data.access.ipv6=true;data.running=data.enabled=data.supervised=false;delete data.capture}
   if(op==="apps"&&window.extraApps){
     for(let i=0;i<window.extraApps;i++)data.apps.push({package:"test.app.p"+i,uid:12000+i,system:false})
   }
@@ -292,6 +292,7 @@ def first_run(browser):
     p.close()
     p = open_page(browser, 320, "dark", FIXTURE + "window.startEmpty=true;")
     visible(p, "first")
+    assert "IPv4 + IPv6" in content(p, "firstNetworkLabel")
     assert p.locator("#proxyNav").is_hidden()
     snap(p, "first-run")
     click(p, "#overview [data-page=apps]")
