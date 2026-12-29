@@ -57,7 +57,7 @@ impl Runtime for Fixture {
         )?;
         Ok((data, config::read_quota(&header)))
     }
-    fn validate(&self, path: &str) -> Result<()> {
+    fn validate(&self, path: &str) -> Result<Vec<String>> {
         self.ctl.validate(path)
     }
     fn replace_checked(&self, new: &[u8], old: &[u8]) -> Result<()> {

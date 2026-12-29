@@ -92,6 +92,8 @@ const mockKSU = (() => {
     dns: "system",
   };
   const settings = {
+    dohDomestic: ["https://223.5.5.5/dns-query", "https://1.12.12.12/dns-query"],
+    dohForeign: ["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"],
     ports: { mixed: 17891, api: 19091, tproxy: 17892, dns: 11053 },
     engine: {
       sniff: true,
@@ -105,11 +107,13 @@ const mockKSU = (() => {
     resume: true,
     autoRestart: false,
     privateProxy: false,
-    disconnect: false,
+    disconnect: true,
     timeout: 2200,
     site: "google",
   };
-  let paused = false,
+  const wifi = '家里, "客厅" 5G';
+  let wifiPaused = false,
+    paused = false,
     closed = new Set(),
     rulesBack = null;
   const customRules = new Map();
@@ -167,22 +171,22 @@ const mockKSU = (() => {
     let outbound = mode === "direct" ? "DIRECT" : entry;
     for (let i = 0; groups[outbound] && i < 5; i++)
       outbound = groups[outbound].now;
-    const count = apps.filter(
-      (a) =>
-        !a.shared &&
-        (!access.enabled ||
-          (access.mode === "include"
-            ? access.allow.includes(a.packageName)
-            : !access.deny.includes(a.packageName))),
-    ).length;
+    const include = access.enabled && access.mode === "include";
+    const count = apps.filter((a) => access.enabled &&
+      (include ? access.allow : access.deny).includes(a.packageName)).length;
     const capture =
-      !paused && live && access.network === "apps" && count
-        ? { count, dns: access.dns === "device" ? "device" : "", ipv6: access.ipv6 }
+      !paused && live && access.network === "apps" && (!include || count || access.dns === "device")
+        ? {
+            ...(include ? { count } : { users: [0], excluded: count }),
+            dns: access.dns === "device" ? "device" : "",
+            ipv6: access.ipv6,
+          }
         : undefined;
     return {
       configured: !!active,
       settings,
       paused,
+      wifiPaused,
       address: "127.0.0.1:" + settings.ports.mixed,
       connectionCount: live ? 3 - closed.size : 0,
       enabled: live,
@@ -193,7 +197,8 @@ const mockKSU = (() => {
       entry,
       outbound: live ? outbound : undefined,
       planned: !live && active ? { name: outbound } : undefined,
-      access,
+      access: { ...access, wifiPause: undefined },
+      wifiConfigured: !!access.wifiPause?.length,
       profiles: profiles.map((p) => ({
         ...p,
         overrides: (customRules.get(p.id) || []).length,
@@ -250,6 +255,7 @@ const mockKSU = (() => {
         groups,
         order: Object.keys(groups),
         types,
+        delays: live ? { [nodes[0]]: 42 } : {},
         revision: groupRevision(),
       });
     const ms = (name) => 32 + (nodes.indexOf(name) + 1) * 13;
@@ -263,6 +269,8 @@ const mockKSU = (() => {
           }),
         470,
       );
+    if (action === "wifi-list") return reply({ names: access.wifiPause || [] });
+    if (action === "wifi-current") return reply({ name: wifi });
     if (action === "history") return reply({ events });
     if (action === "clear-history") {
       events = [];
@@ -325,6 +333,7 @@ const mockKSU = (() => {
         "unfix",
         "access",
         "preferences",
+        "restore-settings",
         "mode",
         "start",
         "resume",
@@ -360,6 +369,26 @@ const mockKSU = (() => {
       rulesBack = customRules.get(active) || [];
       customRules.set(active, JSON.parse(data).custom);
     }
+    if (action === "backup")
+      return reply({ path: "演示模式 · /sdcard/Download/Concord-demo.json（未写入文件）" });
+    if (action === "restore-settings") {
+      let backup;
+      try {
+        backup = JSON.parse(data);
+        if (!backup.settings || !backup.access || !Array.isArray(backup.profiles))
+          throw Error();
+      } catch {
+        return reply({ error: "备份文件格式不正确" });
+      }
+      Object.assign(settings, backup.settings);
+      access = backup.access;
+      const rows = backup.profiles;
+      for (const p of profiles) {
+        const index = rows.findIndex((row) => row.name === p.name);
+        if (index >= 0) customRules.set(p.id, rows.splice(index, 1)[0].rules);
+      }
+      return reply({ ...snapshot(), skippedProfiles: rows.map((p) => p.name) });
+    }
     if (action === "preferences") {
       Object.assign(settings, JSON.parse(data));
     }
@@ -369,10 +398,12 @@ const mockKSU = (() => {
       p.name = q.name;
       p.agent = q.agent;
       p.viaCurrent = !!q.viaCurrent;
+      p.updateHours = q.updateHours;
     }
     if (action === "pause") paused = true;
     if (["restore", "resume", "start", "stop", "restart"].includes(action))
-      paused = false;
+      paused = wifiPaused = ["start", "restart"].includes(action) &&
+        access.network === "apps" && !!access.wifiPause?.includes(wifi);
     if (action === "disconnect") {
       const q = JSON.parse(data);
       if (q.all) closed = new Set(["1", "2", "3"]);
@@ -421,6 +452,7 @@ const mockKSU = (() => {
           sample,
           remote: !!(req.remote || req.link),
           viaCurrent: !!req.viaCurrent,
+          updateHours: req.updateHours,
           agent: req.agent || "",
           nodes: sample ? 0 : 8,
           updated: when,
@@ -446,8 +478,8 @@ const mockKSU = (() => {
       const { group, name, revision } = JSON.parse(data);
       if (revision !== groupRevision() || !groups[group]?.all.includes(name))
         return reply({ error: "配置、选择或服务状态已变化，请刷新后重试" });
-      if (live && settings.disconnect && groups[group].now !== name)
-        closed = new Set(["1", "2", "3"]);
+      if (live && settings.disconnect && groups[group].now !== name && snapshot().entry === group)
+        closed.add("1").add("2");
       groups[group].now = name;
       pickRevision++;
     }

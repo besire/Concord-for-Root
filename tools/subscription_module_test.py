@@ -18,6 +18,7 @@ from network_test import (
     nodes,
     other,
     request,
+    request6,
     selected,
     without_extensions,
 )
@@ -40,6 +41,7 @@ def test(d):
         assert script(runtime, "service.sh") is None
         fresh = run("status")
         assert not any(fresh[key] for key in ("configured", "enabled", "running"))
+        assert not fresh["access"].get("ipv6")
         link = json.dumps({"link": url + "/first", "name": "First"})
         server.profile = b"socks5://host:1080#OK\nss://broken"
         assert "第 2 行" in send("add", link, fail=True)["error"]
@@ -69,16 +71,17 @@ def test(d):
         assert not (home / "control.sock").exists() and snapshot() == initial
         assert "变化" in send("choose", choice, fail=True)["error"]
         server.profile = nodes.replace("name: B,", "name: C,").encode()
-        assert (
-            "已选节点"
-            in send("sync", json.dumps({"id": added["active"]}), fail=True)["error"]
-        )
-        assert run("status")["planned"] == {"name": "B"} and snapshot() == initial
+        changed = send("sync", json.dumps({"id": added["active"]}))
+        assert changed["selectionChanges"] == [{"group": "PROXY", "previous": "B", "now": "A"}]
+        assert changed["planned"] == {"name": "A"} and snapshot() == initial
+        run("rollback")
         server.profile = nodes.encode()
         with without_extensions(d, "addrtype", "CT"):
             try:
                 default = run("start")
-                assert default["running"] and default["capture"]["count"] == 3
+                capture = {"users": [0], "excluded": 0, "dns": ""}
+                assert default["running"] and default["capture"] == capture
+                request6(selected, False)
                 assert (
                     not default["access"]["enabled"]
                     and run("status")["access"]["network"] == "apps"

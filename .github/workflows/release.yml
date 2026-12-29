@@ -5,7 +5,7 @@ name: Release
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag matching module.prop (e.g. v0.1.0-alpha.9)
+        description: Existing tag matching module.prop (e.g. v0.2.0-beta.1)
         required: true
         type: string
 
@@ -39,6 +39,22 @@ jobs:
           sha256sum -c SHA256SUMS
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Concord for Root $TAG" "${flags[@]}" \
-            --notes "GPL-3.0-or-later. Install the arm64 ZIP. The matching -source.zip includes the pinned Concord source archive, Cargo lockfiles and build scripts. See TESTING.md for build instructions." \
+            --notes-file ../CHANGELOG.md \
             Concord-for-Root-*-arm64.zip Concord-for-Root-*-source.zip \
             Concord-Preview.html SHA256SUMS build.json
+      - name: Update module channel on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file="repos/$GITHUB_REPOSITORY/contents/update.json"
+          current=$(gh api "$file?ref=main")
+          code=$(sed -n 's/^versionCode=//p' module/module.prop)
+          previous=$(jq -er .content <<<"$current" | base64 -d | jq -er .versionCode)
+          if (( code <= previous )); then exit 0; fi
+          package=$(jq -er '.package' dist/build.json)
+          jq -n --arg version "${TAG#v}" --argjson versionCode "$code" \
+            --arg zipUrl "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$package" \
+            --arg changelog "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$TAG/CHANGELOG.md" \
+            '{version: $version, versionCode: $versionCode, zipUrl: $zipUrl, changelog: $changelog}' > update.json
+          gh api --method PUT "$file" -f branch=main -f sha="$(jq -r .sha <<<"$current")" \
+            -f message="Update module channel to $TAG" -f content="$(base64 -w0 update.json)"

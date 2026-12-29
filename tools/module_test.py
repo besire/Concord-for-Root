@@ -51,7 +51,7 @@ def prepare(d, archive, network=False):
         [[10000, 100000, 1], [10100, 100100, 4], [19999, 109999, 1]] if network else []
     )
     (d / "bin").mkdir()
-    for name in ["mkdir", "rm", "sh"]:
+    for name in ["mkdir", "mv", "rm", "sh"]:
         (d / "bin" / name).symlink_to("/data/adb/ksu/bin/busybox")
     shutil.copy(q / "usr/bin/qemu-aarch64-static", d / "bin/qemu")
     (d / "proc").mkdir()

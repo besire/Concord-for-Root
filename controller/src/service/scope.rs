@@ -18,7 +18,6 @@ pub(super) fn joined(error: anyhow::Error, undo: Result<()>) -> anyhow::Error {
 impl Writer<'_> {
     pub(super) fn verify(&self, s: &Session) -> Result<()> {
         ensure!(s.ready, "转发尚未就绪");
-        s.target.check(self.run)?;
         network::verify_policy(s, self.run)?;
         self.ctl.ready(&s.target)
     }
@@ -33,7 +32,7 @@ impl Writer<'_> {
         self.store.save_json(CAPTURE_FILE, s)
     }
 
-    fn update_users(&self, s: &mut Session, next: &Target) -> Result<()> {
+    pub(super) fn update_users(&self, s: &mut Session, next: &Target) -> Result<()> {
         let previous = s.target.clone();
         s.ready = false;
         self.store.save_json(CAPTURE_FILE, s)?;
@@ -54,8 +53,10 @@ impl Writer<'_> {
         self.store.save_json(CAPTURE_FILE, s)?;
         // attach already rolls back the known prefix on failure.
         network::attach(self.store, s, self.run)?;
-        if let Err(error) = self
-            .verify(s)
+        if let Err(error) = s
+            .target
+            .check(self.run)
+            .and_then(|()| self.verify(s))
             .and_then(|()| self.store.save_json(CAPTURE_FILE, s))
         {
             return Err(joined(error, network::detach(self.store, s, self.run)));
@@ -89,7 +90,7 @@ impl Writer<'_> {
     }
 
     pub(super) fn set_runtime(&self, target: &Target) -> Result<()> {
-        if target.apps.is_empty() && target.dns.is_empty() {
+        if target.is_empty() {
             return self.cleanup(true);
         }
         let mut current = network::read_session(self.store)?;
@@ -105,6 +106,7 @@ impl Writer<'_> {
         if let Some(mut s) = current {
             ensure!(s.ready, "上次接管尚未清理");
             if s.target.equal(target) {
+                s.target.check(self.run)?;
                 return self.verify(&s);
             }
             return self.update_users(&mut s, target);
@@ -141,7 +143,8 @@ impl Controller {
         let previous = network::read_session(store)?
             .map(|s| s.target)
             .unwrap_or_default();
-        let staged = network::prepare_protection(store, plan.protect, &next, writer.run)?;
+        let protect = plan.protect && !next.apps.is_empty();
+        let staged = network::prepare_protection(store, protect, &next, writer.run)?;
         let change = writer
             .set_runtime(&next)
             .and_then(|()| store.save_json(ACCESS_FILE, &plan));
@@ -161,10 +164,11 @@ impl Controller {
         }
         let _ = store.remove(PAUSED);
         let _ = store.remove(INTERRUPTED);
-        network::commit_protection(store, plan.protect, staged, writer.run)
+        let _ = store.remove("route-event.json");
+        network::commit_protection(store, protect, staged, writer.run)
     }
 
-    pub fn pause_service(&self) -> Result<()> {
+    pub fn pause_service(&self, reason: &[u8]) -> Result<()> {
         ensure!(self.store.exists(CAPTURE_FILE), "当前没有应用接管");
         let owner = self.writer()?;
         ensure!(
@@ -172,7 +176,7 @@ impl Controller {
             "当前没有应用接管"
         );
         owner.cleanup(true)?;
-        self.store.save(PAUSED, b"1")?;
+        self.store.save(PAUSED, reason)?;
         network::release_protection(&self.store, owner.run)
     }
 }

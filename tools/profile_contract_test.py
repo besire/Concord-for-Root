@@ -162,8 +162,12 @@ def interrupted_rename(ctl):
     core.rename(ctl.root / "actual")
     core.write_text("""#!/bin/sh
 set -eu
-test "$1" = -t && test "$4" = candidate.yaml || exit 2
-mkdir profiles.json
+test "$1" = -t || exit 2
+case "$4" in
+  preview.yaml) ;;
+  candidate.yaml) mkdir profiles.json ;;
+  *) exit 2 ;;
+esac
 exec "${0%/*}/actual" "$@"
 """)
     core.chmod(0o700)

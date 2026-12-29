@@ -13,6 +13,7 @@ pub const LEASE: &str = "recovering.json";
 pub const BUDGET: &str = "recoveries.json";
 pub const ENABLED: &str = "enabled";
 pub const PAUSED: &str = "paused";
+pub const WIFI_PAUSE: &[u8] = b"wifi";
 pub const INTERRUPTED: &str = "interrupted";
 pub const FAULT: &str = "fault";
 pub const SUPERVISOR_LOCK: &str = "supervisor.lock";
@@ -28,6 +29,8 @@ const DAMAGED: &str = "自动重启记录异常，请先手动停止";
 #[derive(Default, Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Lease {
+    #[serde(rename = "Boot")]
+    pub(crate) boot: String,
     #[serde(rename = "ID")]
     id: String,
     #[serde(rename = "Until")]
@@ -37,14 +40,19 @@ pub struct Lease {
 impl Lease {
     pub fn new(now: i64) -> Result<Self> {
         Ok(Self {
+            boot: crate::network::boot_id()?,
             id: random_hex(16)?,
             until: now + 120,
         })
     }
     pub fn current(store: &Store, now: i64) -> Option<Self> {
         let bytes = store.read(LEASE).ok()?;
-        let found: Self = decode_checked(&bytes, &["ID", "Until"], |k, v| {
-            if k == "ID" { v.is_string() } else { v.is_i64() }
+        let found: Self = decode_checked(&bytes, &["Boot", "ID", "Until"], |k, v| {
+            if k == "Until" {
+                v.is_i64()
+            } else {
+                v.is_string()
+            }
         })
         .ok()?;
         (found.id.len() == 32 && now < found.until).then_some(found)
@@ -65,7 +73,7 @@ pub fn recent(store: &Store, now: i64) -> Result<Vec<i64>> {
         Ok(times
             .into_iter()
             .map(Option::unwrap_or_default)
-            .filter(|at| *at > now - 300)
+            .filter(|at| *at > now - 300 && *at <= now)
             .collect())
     };
     load().map_err(|_| anyhow!(DAMAGED))
@@ -85,10 +93,12 @@ pub fn charge(store: &Store, now: i64) -> Result<Vec<i64>> {
 }
 
 impl Controller {
+    pub(crate) fn module_dir(&self) -> Option<&std::path::Path> {
+        self.core.parent()?.parent()
+    }
+
     pub fn module_disabled(&self) -> bool {
-        self.core
-            .parent()
-            .and_then(|dir| dir.parent())
+        self.module_dir()
             .is_some_and(|dir| dir.join("disable").exists() || dir.join("remove").exists())
     }
     pub fn restart_wanted(&self) -> bool {
@@ -112,6 +122,9 @@ mod tests {
         let now = 1000;
         s.save_json(BUDGET, &[now - 300, now - 299, now])?;
         assert_eq!(recent(s, now)?, [now - 299, now]);
+        s.save_json(BUDGET, &[now, now + 1, now + 3600])?;
+        assert_eq!(recent(s, now)?, [now]);
+        assert_eq!(delay(s, now), Some(Duration::from_secs(3)));
         for bad in ["[] []", "{", "[1,2,3,4]"] {
             s.save(BUDGET, bad.as_bytes())?;
             assert!(recent(s, now).is_err());

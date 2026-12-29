@@ -2,7 +2,9 @@
 //! Publish the prepared index only after replacing/reading back the active
 //! document. The immutable source and the previous revision stay recoverable.
 
-use std::collections::HashSet;
+mod backup;
+
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -10,12 +12,12 @@ use anyhow::{Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::decode;
 use super::legacy::adopt_legacy;
 use super::metadata::{DataPlan, check_meta};
-use super::profile::document_layout;
+use super::profile::{document_layout, import_profile, remove_nodes};
 use super::rules::{Override, PriorityRule, Query, effective};
 use super::yaml::document;
-use super::{decode, profile};
 use crate::MAX_INPUT;
 use crate::settings::Preferences;
 use crate::store::{Store, decode as from_json, json_bytes, random_hex, sha256};
@@ -33,7 +35,7 @@ pub trait Runtime {
     fn store(&self) -> &Store;
     fn preferences(&self) -> &Preferences;
     fn fetch_as(&self, link: &str, agent: &str) -> Result<(Vec<u8>, Option<DataPlan>)>;
-    fn validate(&self, path: &str) -> Result<()>;
+    fn validate(&self, path: &str) -> Result<Vec<String>>;
     fn replace_checked(&self, new: &[u8], old: &[u8]) -> Result<()>;
 
     fn updated_at(&self) -> i64 {
@@ -86,6 +88,8 @@ fn valid_digest(hash: &str) -> bool {
 pub(super) struct Item {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     via_current: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    update_hours: Option<u8>,
     #[serde(skip_serializing_if = "String::is_empty")]
     agent: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -103,6 +107,10 @@ pub(super) struct Item {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     no_visible: bool,
     nodes: i64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    skipped: Vec<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    removed_choices: BTreeMap<String, String>,
     hash: String,
     updated: i64,
     pub(super) sample: bool,
@@ -159,7 +167,7 @@ impl Item {
         rt.store().save(&self.path(), data)
     }
 
-    fn preview(&self, rt: &impl Runtime, data: &[u8]) -> Result<()> {
+    fn preview(&self, rt: &impl Runtime, data: &[u8]) -> Result<Vec<String>> {
         let draft = effective(data, self.custom())?;
         let bytes = with_mode(rt.store(), rt.preferences(), &draft, "rule")?;
         rt.store().save(PREVIEW, &bytes)?;
@@ -175,6 +183,12 @@ impl Item {
             "sample": self.sample, "agent": self.agent, "quota": self.quota,
             "overrides": self.custom().len()
         });
+        if !self.skipped.is_empty() {
+            info["skipped"] = json!(self.skipped);
+        }
+        if let Some(hours) = self.update_hours {
+            info["updateHours"] = hours.into();
+        }
         if self.via_current {
             info["viaCurrent"] = true.into();
         }
@@ -204,6 +218,7 @@ impl Library {
         let fields = [
             "Active",
             "ViaCurrent",
+            "UpdateHours",
             "Items",
             "Back",
             "Agent",
@@ -216,6 +231,7 @@ impl Library {
             "Default",
             "NoVisible",
             "Nodes",
+            "Skipped",
             "Hash",
             "Updated",
             "Sample",
@@ -331,6 +347,20 @@ pub fn migrate_before_use(rt: &impl Runtime) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn due_subscriptions(store: &Store, now: i64) -> Result<Vec<String>> {
+    Ok(Library::load(store)?
+        .items
+        .into_iter()
+        .filter(|item| {
+            !item.link.is_empty()
+                && item
+                    .update_hours
+                    .is_some_and(|h| item.updated <= now - i64::from(h) * 3600)
+        })
+        .map(|item| item.id)
+        .collect())
+}
+
 pub fn primary_group(store: &Store) -> String {
     Library::load(store)
         .ok()
@@ -356,6 +386,13 @@ pub fn describe_profiles(store: &Store, out: &mut Value) {
         Ok(lib) => {
             if let Some(active) = lib.current() {
                 out["hasVisibleGroups"] = (!active.no_visible || out["mode"] == "global").into();
+                if !active.removed_choices.is_empty() {
+                    out["selectionChanges"] = active
+                        .removed_choices
+                        .iter()
+                        .map(|(group, name)| json!({"group":group, "previous":name}))
+                        .collect();
+                }
                 out["active"] = lib.active.into();
                 out["rollback"] = lib.back.is_some().into();
                 out["profiles"] = Value::Array(lib.items.iter().map(Item::public_info).collect());
@@ -395,6 +432,8 @@ struct Request {
     id: String,
     #[serde(rename = "viaCurrent")]
     via_current: Option<bool>,
+    #[serde(rename = "updateHours")]
+    update_hours: Option<u8>,
     name: String,
     link: String,
     agent: String,
@@ -409,7 +448,7 @@ fn content_bytes<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<u8>, D::
 // Concord persists explicit choices as a JSON string map, including pinned
 // automatic groups. A transient winner of a latency test isn't a user choice.
 // Ignore old entries that aren't part of the active graph.
-pub(crate) fn saved_choices(store: &Store) -> Result<std::collections::BTreeMap<String, String>> {
+pub(crate) fn saved_choices(store: &Store) -> Result<BTreeMap<String, String>> {
     ensure!(
         !store.path("runtime").is_symlink() && !store.path("runtime/selected.bin").is_symlink(),
         "节点选择记录路径异常"
@@ -422,29 +461,46 @@ pub(crate) fn saved_choices(store: &Store) -> Result<std::collections::BTreeMap<
     }
 }
 
-fn check_selections(store: &Store, next: &[u8]) -> Result<()> {
-    let picks = saved_choices(store)?;
+fn removed_choices(
+    store: &Store,
+    next: &[u8],
+    skipped: &[String],
+) -> Result<BTreeMap<String, String>> {
+    let mut picks = saved_choices(store)?;
     if picks.is_empty() {
-        return Ok(());
+        return Ok(picks);
     }
     let previous = super::read_layout(&store.read(ACTIVE)?)?;
-    let proposed = super::read_layout(next)?;
-    for group in &previous.groups {
-        let Some(pick) = picks.get(&group.name).filter(|p| group.members.contains(p)) else {
+    picks.retain(|key, name| {
+        previous
+            .groups
+            .iter()
+            .any(|g| g.name == *key && g.members.contains(name))
+    });
+    for group in super::read_layout(next)?.groups {
+        let Some(pick) = picks.get(&group.name) else {
             continue;
         };
-        ensure!(
-            proposed.groups.iter().any(|g| g.name == group.name
-                && g.members.contains(pick)
-                && (g.kind == group.kind
-                    || matches!(
-                        g.kind.as_str(),
-                        "select" | "url-test" | "fallback" | "smart"
-                    ))),
-            "已选节点或策略组不可用，已保留原配置。请切换节点或切到其他配置后再更新"
-        );
+        if group.members.contains(pick) {
+            picks.remove(&group.name);
+            continue;
+        }
+        if pick != "DIRECT" && group.kind == "select" {
+            let fallback = group
+                .default_selected
+                .as_ref()
+                .filter(|n| group.members.contains(n))
+                .or_else(|| group.members.first());
+            ensure!(
+                fallback.is_none_or(|n| n != "DIRECT"),
+                "已选节点下线后将改为直连，已保留原配置。请先切换节点再更新"
+            );
+        }
+        if group.dynamic && !skipped.contains(pick) {
+            picks.remove(&group.name);
+        }
     }
-    Ok(())
+    Ok(picks)
 }
 
 fn add(rt: &impl Runtime, req: Request, sample: bool, fetch: Fetch<'_>) -> Result<()> {
@@ -482,6 +538,11 @@ fn add(rt: &impl Runtime, req: Request, sample: bool, fetch: Fetch<'_>) -> Resul
     // not silently fall back to direct when the current service is offline.
     if !item.link.is_empty() {
         let prior = lib.items.iter().find(|p| p.link == item.link);
+        item.update_hours = req
+            .update_hours
+            .or_else(|| prior.and_then(|p| p.update_hours))
+            .or(item.update_hours)
+            .filter(|&h| h != 0);
         item.via_current = req
             .via_current
             .unwrap_or_else(|| prior.map_or(item.via_current, |p| p.via_current));
@@ -496,7 +557,20 @@ fn add(rt: &impl Runtime, req: Request, sample: bool, fetch: Fetch<'_>) -> Resul
     if sample {
         item.name = "直连测试".into();
     }
-    let source = profile(store, &bytes, sample)?;
+    item.skipped.clear();
+    item.removed_choices.clear();
+    let mut source = import_profile(store, &bytes, sample, &mut item.skipped)?;
+    let inactive = !req.id.is_empty() && lib.active != req.id;
+    if !sample {
+        let mut skipped = item.preview(rt, &source)?;
+        if !skipped.is_empty() {
+            source = super::rewrite(&source, |doc| remove_nodes(doc, &mut skipped))?;
+            item.skipped.extend(skipped);
+            if inactive {
+                item.preview(rt, &source)?;
+            }
+        }
+    }
     let hash = sha256(&source);
     // Re-importing the same local content or subscription reuses both ID
     // and overrides, even when the library is already at capacity.
@@ -517,12 +591,10 @@ fn add(rt: &impl Runtime, req: Request, sample: bool, fetch: Fetch<'_>) -> Resul
         "配置过多，请先移除不用的配置"
     );
     if !item.link.is_empty() && !item.id.is_empty() && item.id == lib.active {
-        check_selections(store, &source)?;
+        item.removed_choices = removed_choices(store, &source, &item.skipped)?;
     }
     item.record(rt, &source)?;
-    if !req.id.is_empty() && lib.active != req.id {
-        item.preview(rt, &source)
-            .inspect_err(|_| lib.prune(store))?;
+    if inactive {
         let slot = lib
             .items
             .iter_mut()
@@ -537,12 +609,22 @@ fn add(rt: &impl Runtime, req: Request, sample: bool, fetch: Fetch<'_>) -> Resul
 }
 
 fn edit(rt: &impl Runtime, action: &str, data: &[u8], fetch: Fetch<'_>) -> Result<()> {
-    const REQUEST: &[&str] = &["id", "name", "agent", "link", "content", "viaCurrent"];
+    const REQUEST: &[&str] = &[
+        "id",
+        "name",
+        "agent",
+        "link",
+        "content",
+        "viaCurrent",
+        "updateHours",
+    ];
     let mut req: Request = decode_scoped(
         data,
         REQUEST,
         |key, v| {
-            if key == "viaCurrent" {
+            if key == "updateHours" {
+                matches!(v.as_u64(), Some(0 | 12 | 24))
+            } else if key == "viaCurrent" {
                 v.is_boolean()
             } else {
                 v.is_string()
@@ -596,10 +678,13 @@ fn edit(rt: &impl Runtime, action: &str, data: &[u8], fetch: Fetch<'_>) -> Resul
             }
             item.name = req.name;
             item.agent = req.agent;
-            if !item.link.is_empty()
-                && let Some(via) = req.via_current
-            {
-                item.via_current = via;
+            if !item.link.is_empty() {
+                if let Some(hours) = req.update_hours {
+                    item.update_hours = (hours != 0).then_some(hours);
+                }
+                if let Some(via) = req.via_current {
+                    item.via_current = via;
+                }
             }
             if let Some(back) = &mut lib.back
                 && back.id == item.id
@@ -608,6 +693,7 @@ fn edit(rt: &impl Runtime, action: &str, data: &[u8], fetch: Fetch<'_>) -> Resul
                 back.name.clone_from(&item.name);
                 back.agent.clone_from(&item.agent);
                 back.via_current = item.via_current;
+                back.update_hours = item.update_hours;
             }
             lib.save(store)
         }

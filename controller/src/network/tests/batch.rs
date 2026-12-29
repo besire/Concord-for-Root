@@ -41,7 +41,13 @@ fn readback_order() {
             .replace("--on-ip ::1 --on-port 17892", "--on-port 17892 --on-ip ::1");
         assert!(table.matches(&dump, &raw), "{table:?}\n{dump}");
         let wifi = "-A OUTPUT -o wlan0 -m owner --uid-owner 0-4294967294 -j tc_limiter_OUTPUT";
-        assert!(table.matches(&format!("{wifi}\n{dump}"), &raw));
+        assert!(!table.matches(&format!("{wifi}\n{dump}"), &raw));
+        let foreign = format!(
+            "-N tc_limiter_OUTPUT\n-N rom\n{wifi}\n-A INPUT -j rom\n-A PREROUTING -j rom\n"
+        );
+        assert!(table.matches(&format!("{foreign}{dump}"), &raw));
+        let mixed = dump.replacen("-A OUTPUT -p udp", "-A OUTPUT -j rom\n-A OUTPUT -p udp", 1);
+        assert!(table.matches(&format!("{foreign}{mixed}"), &raw));
         for line in &joined {
             let less: Vec<_> = joined.iter().filter(|s| *s != line).copied().collect();
             assert!(!table.matches(&less.join("\n"), &raw), "missing {line}");
@@ -49,6 +55,12 @@ fn readback_order() {
         let chain = rows[0].split_whitespace().nth(1).unwrap();
         for extra in [
             format!("-A {chain} -j RETURN"),
+            format!("-N rom\n-A {chain} -j rom"),
+            "-N CFR_deadbeef_U\n-A OUTPUT -j CFR_deadbeef_U".into(),
+            "-A INPUT -j ACCEPT".into(),
+            "-A PREROUTING -j RETURN".into(),
+            "-A OUTPUT -j MARK --set-mark 1".into(),
+            "-A PREROUTING -j TPROXY".into(),
             "-A OUTPUT -j DROP".into(),
             hooks[0].clone(),
             format!("-A FOREIGN -j {chain}"),

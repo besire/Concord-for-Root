@@ -1,6 +1,8 @@
 """Exercise the actual module UI with an isolated KernelSU adapter in Chromium."""
 
+import json
 from pathlib import Path
+
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +29,7 @@ window.ksu={...mockKSU,exec(cmd,opts,key){
  window[key]=(code,out)=>{
   if(!out)return cb(code,out);
   const data=JSON.parse(out);
+  if(data.access&&window.routeFailed)data.routeEvent={ok:false};
   if(data.access&&window.interrupted){
     if(op==="start")window.interrupted=false;
     else{delete data.capture;data.networkFault="转发检查失败";data.canReapply=true}
@@ -153,8 +156,9 @@ def main_path(browser):
     nav(p, "proxy")
     assert content(p, "groupTabs") == "PROXY"
     assert p.locator(".node").count() == 8
+    assert p.locator(".latency").first.inner_text() == "42 ms"
     click(p, "#testGroup")
-    p.locator('.latency:has-text("ms")').first.wait_for()
+    p.locator('.latency:has-text("45 ms")').first.wait_for()
     click(p, "#sort")
     button(p, "按延迟排序")
     p.fill("#nodeSearch", "东京")
@@ -178,9 +182,13 @@ def main_path(browser):
     click(p, "#allApps")
     assert content(p, "selectedFilter") == "已选 2"
     click(p, "[data-filter=system]")
-    assert p.locator(".appItem:disabled").count() == 1
+    assert p.locator(".appItem:disabled").count() == 0
+    shared = p.locator('.appItem:has-text("共享 UID")')
+    shared.tap()
+    assert shared.get_attribute("aria-pressed") == "true"
+    shared.tap()
     click(p, "#allApps")
-    assert content(p, "selectedFilter") == "已选 6"
+    assert content(p, "selectedFilter") == "已选 7"
     click(p, "#allApps")
     click(p, "#selectedFilter")
     assert p.locator(".appItem").count() == 2
@@ -212,7 +220,11 @@ def main_path(browser):
     assert "仅代理 2" in content(p, "accessBrief")
     click(p, "#tools [data-page=network]")
     assert p.locator("#useIPv6").get_attribute("aria-checked") == "false"
+    assert p.locator("#tether").get_attribute("aria-checked") == "false"
+    assert "IPv6 数据直连" in content(p, "tetherNote")
+    click(p, "#tether")
     click(p, "#useIPv6")
+    assert "IPv6 数据直连" not in content(p, "tetherNote")
     assert "IPv4 + IPv6" in content(p, "networkNote")
     click(p, "[data-network=loopback]")
     assert not p.locator("#useIPv6").is_visible()
@@ -229,12 +241,18 @@ def main_path(browser):
     assert "IPv4 + IPv6" in content(p, "networkBrief")
     click(p, "#tools [data-page=network]")
     assert p.locator("#useIPv6").get_attribute("aria-checked") == "true"
+    assert p.locator("#tether").get_attribute("aria-checked") == "true"
     click(p, "#useIPv6")
     click(p, "#useIPv6")
     assert p.locator("#save").is_hidden()
     click(p, "#backBtn")
     click(p, "#tools [data-page=diagnose]")
+    p.evaluate("window.routeFailed = true")
+    click(p, "#refreshBtn")
+    p.locator('#error:has-text("自愈失败")').wait_for()
+    p.evaluate("window.routeFailed = false")
     click(p, "#inspect")
+    assert p.locator("#error").is_hidden()
     assert int(content(p, "tcpHits")) > 0
     assert "IPv6 命中 TCP 23" in content(p, "hitNote")
     click(p, "#probe")
@@ -275,6 +293,7 @@ def first_run(browser):
     p.close()
     p = open_page(browser, 320, "dark", FIXTURE + "window.startEmpty=true;")
     visible(p, "first")
+    assert "IPv4 · " in content(p, "firstNetworkLabel")
     assert p.locator("#proxyNav").is_hidden()
     snap(p, "first-run")
     click(p, "#overview [data-page=apps]")
@@ -449,7 +468,20 @@ def manager_path(browser):
         "['pause','resume','restart','reload','checks'].every(k=>calls.includes(k))"
     )
     nav(p, "tools")
-    assert p.locator("#tools [data-page]").count() == 14
+    assert p.locator("#tools [data-page]").count() == 15
+    tools("backup")
+    assert "不含订阅地址、节点、密码和控制密钥" in content(p, "backup")
+    click(p, "#exportBackup")
+    assert "/sdcard/Download/" in content(p, "backupResult")
+    backup = p.evaluate("({settings:state.settings,access:state.access})")
+    backup["profiles"] = [{"name":"未导入", "rules":[]}]
+    p.set_input_files("#backupFile", {
+        "name":"backup.json", "mimeType":"application/json",
+        "buffer":json.dumps(backup,ensure_ascii=False).encode(),
+    })
+    button(p, "确认恢复")
+    p.locator('#backupResult:has-text("已跳过 未导入")').wait_for()
+    click(p, "#backBtn")
     for k, goal in [
         ("保活", "engine"),
         ("QUIC", "filters"),
@@ -493,6 +525,9 @@ def manager_path(browser):
     tools("network")
     click(p, '[data-dns="device"]')
     assert "绕过代理 ≠ 绕过 DNS" in content(p, "dnsNote")
+    assert "1.12.12.12" in p.input_value("#dohDomestic")
+    assert "8.8.8.8" in p.input_value("#dohForeign")
+    p.fill("#dohForeign", "https://192.0.2.8/dns-query")
     p.fill("#localHosts", "192.0.2.63 lab.test")
     save()
     tools("filters")
@@ -502,6 +537,7 @@ def manager_path(browser):
     p.fill("#cidrs", "192.0.2.0/24")
     save()
     tools("network")
+    assert p.input_value("#dohForeign") == "https://192.0.2.8/dns-query"
     assert p.input_value("#dns") == "device" and p.input_value(
         "#localHosts"
     ).endswith("lab.test")
@@ -555,7 +591,7 @@ def manager_path(browser):
     save()
     assert "4200" in content(p, "testBrief")
     print(
-        "PASS setting search, dashboard actions, core drafts, boot, filters, device DNS, hosts, restore, port checks and thresholds"
+        "PASS setting search, dashboard actions, core drafts, boot, filters, device DNS, hosts, backup import/export, restore, port checks and thresholds"
     )
     tools("journal")
     visible(p, "logList")
@@ -771,7 +807,7 @@ def protection_path(browser):
     click(p, "#backBtn")
     nav(p, "overview")
     visible(p, "guardLive")
-    assert "1 个应用" in content(p, "guardLive")
+    assert "1 个 UID" in content(p, "guardLive")
     click(p, "#direct")
     button(p, "取消")
     assert p.locator("#rule").get_attribute("aria-pressed") == "true"
@@ -906,6 +942,34 @@ def protection_path(browser):
     )
 
 
+def wifi_pause(browser):
+    p = open_page(browser, 320, "dark")
+    nav(p, "tools")
+    click(p, "#tools [data-page=network]")
+    click(p, "#addWifi")
+    name = '家里, "客厅" 5G'
+    assert p.input_value("#wifiPause") == name
+    click(p, "#protect")
+    assert "清空 Wi-Fi 名单" in content(p, "options")
+    button(p, "取消")
+    click(p, "#save")
+    click(p, "#tools [data-page=apps]")
+    click(p, ".appItem")
+    click(p, "#save")
+    click(p, "#tools [data-page=network]")
+    assert p.input_value("#wifiPause") == name
+    click(p, "#backBtn")
+    nav(p, "overview")
+    click(p, "#homeControls [data-action=restart]")
+    button(p, "重启")
+    assert content(p, "state") == "因 Wi-Fi 名称已暂停"
+    assert name not in p.evaluate("JSON.stringify(state)")
+    click(p, "#homeControls [data-action=suspend]")
+    assert content(p, "state") == "运行中"
+    p.close()
+    print("PASS Wi-Fi list, conflict, private snapshot and manual resume")
+
+
 def responsive(browser):
     for width, theme, scale in [
         (320, "dark", 100),
@@ -949,6 +1013,7 @@ def responsive(browser):
             "flows",
             "diagnose",
             "journal",
+            "backup",
             "filters",
             "testing",
             "rules",
@@ -978,4 +1043,5 @@ if __name__ == "__main__":
             background(browser)
             manager_path(browser)
             protection_path(browser)
+            wifi_pause(browser)
             responsive(browser)

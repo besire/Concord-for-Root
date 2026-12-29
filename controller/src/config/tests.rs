@@ -76,11 +76,11 @@ impl Runtime for Fixture {
         assert_eq!(agent, client);
         Ok((data.into_bytes(), read_quota(&header)))
     }
-    fn validate(&self, name: &str) -> Result<()> {
+    fn validate(&self, name: &str) -> Result<Vec<String>> {
         self.checked.borrow_mut().push(name.into());
         ensure!(!self.reject.get(), "拒绝候选");
         read_layout(&self.store().read(name)?)?;
-        Ok(())
+        Ok(Vec::new())
     }
     fn replace_checked(&self, new: &[u8], old: &[u8]) -> Result<()> {
         assert_eq!(
@@ -516,5 +516,304 @@ fn bom_and_directive_compatibility() -> Result<()> {
             version == "1.1"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn provider_and_chain_imports() -> Result<()> {
+    let dir = TestDir::new();
+    let store = &dir.store;
+    let mut ctl = crate::Controller::new(store.clone(), store.path("ctl"));
+    ctl.core = std::fs::canonicalize(
+        std::env::var_os("CFR_TEST_CORE").unwrap_or_else(|| "../work/concord".into()),
+    )?;
+    command(&ctl, "import", include_bytes!("fixtures/chain.yaml"))?;
+    let doc = decode(&store.read("active.yaml")?)?;
+    assert_eq!(doc["proxies"][1]["dialer-proxy"], "Relay");
+    assert_eq!(doc["rules"][4], "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT");
+    for invalid in ["MATCH,unknown", "RULE-SET,missing,DIRECT"] {
+        assert!(
+            command(
+                &ctl,
+                "import",
+                format!("{}\nrules: ['{invalid}']", source("A")).as_bytes()
+            )
+            .is_err()
+        );
+    }
+    command(&ctl, "import", include_bytes!("fixtures/providers.yaml"))?;
+    let active = store.read("active.yaml")?;
+    let doc = decode(&active)?;
+    assert!(doc["proxy-providers"]["remote"].get("path").is_none());
+    assert_eq!(doc["proxy-groups"][1]["filter"], "^(?!.*Trial).*US");
+    let remote = &doc["proxy-providers"]["remote"];
+    assert_eq!(remote["exclude-type"], "http|easytier|tailscale");
+    assert_eq!(remote["override"]["interface-name"], "");
+    assert_eq!(remote["override"]["routing-mark"], 0);
+    let view = ctl.groups()?;
+    assert_eq!(view["groups"]["Main"]["all"], json!([]));
+    assert!(!view.to_string().contains("example.test"));
+    let target = crate::network::Target {
+        dns: "device".into(),
+        ipv6: true,
+        ..Default::default()
+    };
+    let overlay = ctl.overlay(&active, &target)?;
+    assert_eq!(decode(&overlay)?["proxy-groups"][3]["proxies"][0], "Main");
+    store.save("startup.yaml", &overlay)?;
+    ctl.validate("startup.yaml")?;
+    Ok(())
+}
+
+#[test]
+fn update_from_static_to_provider_group() -> Result<()> {
+    let fixture = Fixture::new();
+    let url = "https://example.test/sub";
+    fixture.reply(url, "", include_str!("fixtures/chain.yaml"), "");
+    fixture.reply(url, "", include_str!("fixtures/providers.yaml"), "");
+    fixture.run("add", json!({"link":url}))?;
+    let runtime = Store::new(fixture.store().path("runtime"));
+    runtime.init()?;
+    runtime.save_json("selected.bin", &json!({"Main":"Exit"}))?;
+    fixture.run("sync", json!({"id":fixture.public()["active"]}))?;
+    assert_eq!(fixture.public()["profiles"][0]["nodes"], 0);
+    Ok(())
+}
+
+#[test]
+fn deleted_selection_only_blocks_a_direct_fallback() -> Result<()> {
+    let url = "https://example.test/sub";
+    for (members, reject) in [
+        ("[DIRECT, Next]", true),
+        ("[Next, DIRECT]", false),
+        ("[Auto, DIRECT]", false),
+        ("[DIRECT, Next], default-selected: Next", false),
+        ("[Next, DIRECT], default-selected: DIRECT", true),
+    ] {
+        let f = Fixture::new();
+        f.reply(url, "", &source("Exit"), "");
+        let next = format!(
+            "{}
+proxy-groups:
+  - {{name: PROXY, type: select, proxies: {members}}}
+  - {{name: Auto, type: url-test, proxies: [Next]}}",
+            source("Next")
+        );
+        f.reply(url, "", &next, "");
+        f.run("add", json!({"link":url}))?;
+        let runtime = Store::new(f.store().path("runtime"));
+        runtime.init()?;
+        runtime.save_json("selected.bin", &json!({"PROXY":"Exit"}))?;
+        let before = f.store().read("active.yaml")?;
+        let result = f.run("sync", json!({"id":f.public()["active"]}));
+        if reject {
+            assert!(result.unwrap_err().to_string().contains("请先切换节点"));
+            assert_eq!(f.store().read("active.yaml")?, before);
+        } else {
+            result?;
+            assert_eq!(f.public()["selectionChanges"][0]["previous"], "Exit");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn quarantined_selection_cannot_fall_back_to_direct_with_providers() -> Result<()> {
+    let f = Fixture::new();
+    let url = "https://example.test/sub";
+    let source = "proxies: [{name: Exit, type: socks5, server: 192.0.2.1, port: 1080}]
+proxy-providers: {remote: {type: http, url: 'https://example.test/nodes'}}
+proxy-groups: [{name: Main, type: select, proxies: [DIRECT, Exit], use: [remote]}]";
+    f.reply(url, "", source, "");
+    f.reply(url, "", &source.replace("socks5", "tailscale"), "");
+    f.run("add", json!({"link":url}))?;
+    let runtime = Store::new(f.store().path("runtime"));
+    runtime.init()?;
+    runtime.save_json("selected.bin", &json!({"Main":"Exit"}))?;
+    let before = f.store().read("active.yaml")?;
+    assert!(f.run("sync", json!({"id":f.public()["active"]})).is_err());
+    assert_eq!(f.store().read("active.yaml")?, before);
+    Ok(())
+}
+
+#[test]
+fn quarantine_import_keeps_only_available_members() -> Result<()> {
+    let dir = TestDir::new();
+    let store = &dir.store;
+    let mut ctl = crate::Controller::new(store.clone(), store.path("ctl"));
+    ctl.core = std::fs::canonicalize(
+        std::env::var_os("CFR_TEST_CORE").unwrap_or_else(|| "../work/concord".into()),
+    )?;
+    let out = ctl.run(
+        "import",
+        include_bytes!("fixtures/quarantine.yaml").as_slice(),
+    )?;
+    assert_eq!(out["profiles"][0]["nodes"], 1);
+    assert_eq!(
+        out["profiles"][0]["skipped"],
+        json!(["ET", "TS", "Chained", "Bad"])
+    );
+    let view = ctl.groups()?;
+    assert_eq!(view["groups"]["Main"]["all"], json!(["Good"]));
+    assert_eq!(
+        view["groups"]["GLOBAL"]["all"],
+        json!(["Main", "Good", "DIRECT"])
+    );
+    let live = String::from_utf8(store.read("active.yaml")?)?;
+    assert!(!live.contains("password") && !live.contains("Bad") && !live.contains("easytier"));
+    assert!(live.contains("192.0.2.0/24,REJECT,no-resolve"));
+    assert!(live.contains("AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"));
+    for bad in [
+        "type: nosuch",
+        "type: tailscale",
+        "type: http, server: x, port: 65536",
+    ] {
+        assert!(
+            command(
+                &ctl,
+                "import",
+                format!("proxies: [{{name: A, {bad}}}]").as_bytes()
+            )
+            .is_err()
+        );
+        assert_eq!(store.read("active.yaml")?, live.as_bytes());
+    }
+    Ok(())
+}
+
+#[test]
+fn subscription_schedule_and_failed_update() -> Result<()> {
+    let f = Fixture::new();
+    let url = "https://example.test/sub";
+    f.reply(url, "", &source("A"), "");
+    f.run(
+        "add",
+        json!({"link":url, "name":"Remote", "updateHours":12}),
+    )?;
+    let id = f.public()["active"].clone();
+    let due = |seconds| due_subscriptions(f.store(), f.updated_at() + seconds);
+    assert!(due(12 * 3600 - 1)?.is_empty());
+    assert_eq!(due(12 * 3600)?, [id.as_str().unwrap()]);
+    for invalid in [json!(1), json!(48), json!("12")] {
+        assert!(
+            f.run(
+                "edit",
+                json!({"id":id,"name":"Remote","updateHours":invalid})
+            )
+            .is_err()
+        );
+    }
+    f.run(
+        "edit",
+        json!({"id":id,"name":"Remote","updateHours":24, "viaCurrent":true}),
+    )?;
+    assert!(due(12 * 3600)?.is_empty());
+    assert_eq!(due(24 * 3600)?.len(), 1);
+    let before = f.store().read("profiles.json")?;
+    let mut seen = false;
+    let result = command_with(
+        &f,
+        "sync",
+        &json_bytes(&json!({"id":id})),
+        &mut |link, _, via| {
+            seen = via && link == url;
+            anyhow::bail!("offline")
+        },
+    );
+    assert!(seen && result.is_err());
+    assert_eq!(f.store().read("profiles.json")?, before);
+    f.run("edit", json!({"id":id,"name":"Remote","updateHours":0}))?;
+    assert!(due(48 * 3600)?.is_empty());
+    assert!(f.public()["profiles"][0].get("updateHours").is_none());
+    Ok(())
+}
+
+#[test]
+fn backup_excludes_credentials_and_restores_named_rules() -> Result<()> {
+    let dir = TestDir::new();
+    let store = &dir.store;
+    let mut ctl = crate::Controller::new(store.clone(), store.path("ctl"));
+    ctl.core = std::fs::canonicalize(
+        std::env::var_os("CFR_TEST_CORE").unwrap_or_else(|| "../work/concord".into()),
+    )?;
+    let access = json!({"network":"loopback","mode":"include","allow":["org.example.app"],"deny":[],"dns":"system","enabled":true,"tether":true,"wifiPause":["家, 5G"]});
+    ctl.run("access", json_bytes(&access).as_slice())?;
+    ctl.run("preferences", br#"{"timeout":3100}"#.as_slice())?;
+    let sub =
+        json!({"name":"Personal","link":"https://example.test/token","agent":"PrivateClient"});
+    command_with(&ctl, "add", &json_bytes(&sub), &mut |_, _, _| {
+        Ok((b"proxies: [{name: HiddenNode, type: socks5, server: 192.0.2.1, port: 1080, username: name, password: HiddenPassword}]".to_vec(), None))
+    })?;
+    let page = rule_page(store, b"{}")?;
+    let rules = json!([{"type":"DOMAIN","value":"site.test","target":"DIRECT"}]);
+    command(
+        &ctl,
+        "override",
+        &json_bytes(&json!({"id":page["id"],"revision":page["revision"],"custom":rules})),
+    )?;
+    let out = ctl.backup(&Store::new(store.path("Download")))?;
+    let text = std::fs::read_to_string(out["path"].as_str().unwrap())?;
+    let mut data: Value = serde_json::from_str(&text)?;
+    assert_eq!(
+        data,
+        json!({"settings":ctl.opts,"access":access,"profiles":[{"name":"Personal","rules":rules}]})
+    );
+    assert!(!text.contains("Hidden") && !text.contains("token") && !text.contains("PrivateClient"));
+
+    ctl.run("preferences", br#"{"timeout":2000}"#.as_slice())?;
+    let mut empty = access.clone();
+    empty["allow"] = json!([]);
+    empty["tether"] = json!(false);
+    empty["wifiPause"] = json!([]);
+    ctl.run("access", json_bytes(&empty).as_slice())?;
+    let page = rule_page(store, b"{}")?;
+    command(
+        &ctl,
+        "override",
+        &json_bytes(&json!({"id":page["id"],"revision":page["revision"],"custom":[]})),
+    )?;
+    command(
+        &ctl,
+        "add",
+        &json_bytes(&json!({"name":"Local","content":source("LocalNode")})),
+    )?;
+    data["profiles"] = json!([{"name":"Missing","rules":[]},{"name":"Local","rules":rules},{"name":"Personal","rules":rules}]);
+    for (key, value) in [
+        ("settings", json!({"timeout":-1})),
+        ("access", json!({})),
+        (
+            "profiles",
+            json!([{"name":"Personal","rules":[{"target":"Missing"}]}]),
+        ),
+    ] {
+        let mut invalid = data.clone();
+        invalid[key] = value;
+        assert!(
+            ctl.run("restore-settings", json_bytes(&invalid).as_slice())
+                .is_err()
+        );
+        assert_eq!(ctl.opts.timeout, 2000);
+        assert!(crate::network::read_access(store)?.allow.is_empty());
+    }
+    let before = store.read("profiles.json")?;
+    let core = std::mem::replace(&mut ctl.core, store.path("unavailable"));
+    assert!(
+        ctl.run("restore-settings", json_bytes(&data).as_slice())
+            .is_err()
+    );
+    ctl.core = core;
+    assert_eq!(crate::settings::Preferences::load(store)?.timeout, 2000);
+    assert!(crate::network::read_access(store)?.allow.is_empty());
+    assert_eq!(store.read("profiles.json")?, before);
+    let restored = ctl.run("restore-settings", json_bytes(&data).as_slice())?;
+    assert_eq!(restored["skippedProfiles"], json!(["Missing"]));
+    assert_eq!(restored["settings"]["timeout"], 3100);
+    assert_eq!(restored["wifiConfigured"], true);
+    assert!(restored["access"].get("wifiPause").is_none());
+    assert_eq!(json!(crate::network::read_access(store)?), access);
+    assert_eq!(rule_page(store, b"{}")?["custom"], rules);
+    assert!(String::from_utf8(store.read("active.yaml")?)?.contains("site.test,DIRECT"));
+    command(&ctl, "activate", &json_bytes(&json!({"id":page["id"]})))?;
+    assert_eq!(rule_page(store, b"{}")?["custom"], rules);
     Ok(())
 }

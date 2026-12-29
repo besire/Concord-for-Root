@@ -34,12 +34,14 @@ from smoke import ROOT
 from soak_test import wait_stopped
 
 ALPHA4 = "c4975457f66fcc957319c0d3a96986442805bf15cd63cbc0433fa89d230ebd91"
+GEODATA = ("geoip.metadb", "GeoSite.dat")
 REQUIRED = (
     "bin/concord",
     "bin/ctl",
     "service.sh",
     "uninstall.sh",
     "bridge.sh",
+    "action.sh",
     "webroot/index.html",
     "webroot/ui.css",
     "webroot/app.js",
@@ -51,11 +53,12 @@ def check_package(d, runtime):
     build = json.loads((ROOT / "dist/build.json").read_bytes())
     assert set(build["files"]) == {"ctl", "concord"}
     installed = d / runtime[3].relative_to("/")
-    members = {*REQUIRED, "customize.sh", "module.prop"}
-    licenses = {"licenses/concord/LICENSE", "licenses/concord/THIRD_PARTY_NOTICES.md"}
-    if build["sha256"] == ALPHA4:
-        # Only the frozen old phone ZIP has these two additional notices.
-        licenses.update(("licenses/go/LICENSE", "licenses/yaml/LICENSE"))
+    members = {*REQUIRED, *GEODATA, "customize.sh", "module.prop"}
+    licenses = {
+        "licenses/concord/LICENSE",
+        "licenses/concord/THIRD_PARTY_NOTICES.md",
+        "licenses/meta-rules-dat/LICENSE",
+    }
     with ZipFile(packaged_module()) as archive:
         assert archive.testzip() is None
         assert archive.namelist() == sorted(members | licenses)
@@ -69,6 +72,9 @@ def check_package(d, runtime):
             path = installed / name
             assert payload and payload == path.read_bytes()
             if name in licenses:
+                continue
+            if name in GEODATA:
+                assert sha256(payload).hexdigest() == build["inputs"]["geodata"][name]["sha256"]
                 continue
             if not binary:
                 assert b"\r" not in payload and b"mockKSU" not in payload
@@ -100,8 +106,11 @@ def check_package(d, runtime):
 
 
 def installer(d, runtime):
-    _, _, _, mod, _, prefix, env = runtime
-    # KernelSU's callbacks only report their arguments. No package manager,
+    _, _, _, mod, root, prefix, env = runtime
+    home = Path("/") / root.relative_to(d)
+    data = home / "runtime"
+    installed = d / mod.relative_to("/")
+    # Manager callbacks only report their arguments. No package manager,
     # chmod, system property or device is involved in these installer probes.
     callbacks = """
 abort() { echo "abort $*"; exit 17; }
@@ -133,17 +142,25 @@ ui_print() { echo "notice $*"; }
             assert lines[-1] == "abort " + expected
             assert not any(row.startswith("notice ") for row in lines)
         else:
-            assert lines[:6] == [
+            assert lines[:-3] == [
                 f"tree {mod} 0 0 0755 0644",
-                *(f"file {mod}/{f} 0 0 0755" for f in REQUIRED[:5]),
+                *(f"file {mod}/{f} 0 0 0755" for f in REQUIRED[:6]),
+                f"file {home} 0 0 0700",
+                f"file {data} 0 0 0700",
+                *(f"file {data}/{f} 0 0 0600" for f in GEODATA),
             ]
-            assert "首次安装默认关闭" in lines[6]
+            assert "首次安装默认关闭" in lines[-3]
+            assert "多用户" in lines[-2] and "IPv6" in lines[-2]
+            assert lines[-1].startswith("notice 设置页")
+            with ZipFile(packaged_module()) as archive:
+                for name in GEODATA:
+                    assert not (installed / name).exists()
+                    assert (root / "runtime" / name).read_bytes() == archive.read(name)
 
     check("需要 arm64 Android", ARCH="arm")
     check("需要 Android 7.0 或更高版本", API="23")
-    check("请通过 KernelSU 管理器安装", KSU="")
     for name in REQUIRED:
-        path = d / mod.relative_to("/") / name
+        path = installed / name
         moved = path.with_suffix(".missing")
         path.rename(moved)
         try:
@@ -153,8 +170,12 @@ ui_print() { echo "notice $*"; }
         finally:
             moved.rename(path)
     check()
+    for manager in ({"MAGISK_VER_CODE": "30000"}, {"APATCH": "true"}):
+        with ZipFile(packaged_module()) as archive:
+            archive.extractall(installed, members=GEODATA)
+        check(KSU="", **manager)
     print(
-        "PASS packaged installer architecture, API, KSU, missing members and permissions"
+        "PASS installer architecture, API, KernelSU/Magisk/APatch, missing members, permissions and geodata"
     )
 
 

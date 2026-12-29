@@ -7,6 +7,28 @@ fn parse(plan: &AccessPlan) -> anyhow::Result<AccessPlan> {
     parse_access(&serde_json::to_vec(plan)?)
 }
 
+#[test]
+fn tether_uses_only_netd_downstreams() {
+    let rules = "21000: from all iif ap0 lookup wlan0
+                 21000: from all iif ap0 lookup rmnet0
+                 21000: from all iif rndis0 lookup 1023
+                 21000: from all iif bt-pan lookup wlan0
+                 21000: from all iif wlan+ lookup 1023
+                 21000: from all iif lo lookup 1023
+                 22000: from all iif wlan0 lookup 1023
+                 21000: from all iif wlan0 unreachable";
+    let state = tether_state(&|_, args| {
+        Ok(if args[0] == "-4" {
+            rules.into()
+        } else {
+            "2: wlan0 inet6 2001:db8::5/64 scope global".into()
+        })
+    })
+    .unwrap();
+    assert_eq!(state.interfaces, ["ap0", "bt-pan", "rndis0"]);
+    assert_eq!(state.local[0].to_string(), "2001:db8::5");
+}
+
 // network_test.go: TestAccessPlan
 #[test]
 fn access_plan() {
@@ -32,18 +54,24 @@ fn access_plan() {
     let configuration = parse(&a).unwrap();
     assert!(resolve(&configuration).unwrap().equal(&single()));
     a.mode = "exclude".into();
-    assert_eq!(ranges(&resolve(&a).unwrap().apps), ["10100-10101"]);
+    let excluded = resolve(&a).unwrap();
+    assert_eq!(excluded.users, [0]);
+    assert_eq!(ranges(&excluded.apps), ["10200"]);
     a.enabled = false;
-    let mut got = resolve(&a).unwrap();
-    assert_eq!(ranges(&got.apps), ["10100-10101", "10200"]);
-    got.apps[0].uid = 17777;
-    assert!(got.check(&run).is_err() && !got.valid());
+    let got = resolve(&a).unwrap();
+    assert_eq!(got.users, [0]);
+    assert!(got.apps.is_empty() && got.valid());
     a.mode = "include".into();
     a.enabled = true;
-    for package in ["test.old", "test.concord.shared", "system.low"] {
-        a.allow = vec![package.into()];
-        assert!(resolve(&a).is_err(), "{package}");
-    }
+    a.allow = vec![
+        "test.old".into(),
+        "test.concord.shared".into(),
+        "test.other".into(),
+    ];
+    let shared = resolve(&a).unwrap();
+    assert_eq!(ranges(&shared.apps), ["10001"]);
+    assert_eq!(shared.missing, ["test.old"]);
+    assert!(shared.check(&run).is_ok());
     a.allow.clear();
     assert!(resolve(&a).unwrap().apps.is_empty());
     let trailing = format!("{} {{}}", serde_json::to_string(&a).unwrap());
@@ -54,6 +82,53 @@ fn access_plan() {
         a.dns = invalid.into();
         assert!(parse(&a).is_err(), "{invalid}");
     }
+}
+
+#[test]
+fn allow_list_tracks_reinstalled_and_missing_packages() -> anyhow::Result<()> {
+    let p = parse_access(br#"{"network":"apps","enabled":true,"mode":"include","allow":["a.one","a.two"],"deny":[],"protect":true}"#)?;
+    let resolve = |packages: &str| p.resolve(&|_, _| Ok(packages.to_owned()), 17892, 11053);
+    let old = resolve("package:a.one uid:10042\npackage:a.two uid:10043")?;
+    let next = resolve("package:a.one uid:10046\npackage:another.app uid:10043")?;
+    assert!(old.same_listeners(&next) && !old.equal(&next));
+    assert_eq!(next.missing, ["a.two"]);
+    assert_eq!(ranges(&next.apps), ["10046"]);
+    let empty = resolve("package:another.app uid:10043")?;
+    assert!(empty.valid() && empty.apps.is_empty());
+    assert_eq!(empty.missing, p.allow);
+    replace_users("1234abcd", &empty, &|_, args| {
+        assert_eq!(args, ["*mangle\n-F CFR_1234abcd_U\nCOMMIT\n"]);
+        Ok(String::new())
+    })?;
+    Ok(())
+}
+
+#[test]
+fn locked_profile_is_skipped_only_when_browsing_or_unselected() {
+    let run = |_: &str, args: &[&str]| match args {
+        ["user", "list"] => Ok("UserInfo{10:Work:30}".to_owned()),
+        [.., "--user", "10"] => Err(RunError::timeout()),
+        [.., "--user", "0"] => Ok("package:a.app uid:10100".to_owned()),
+        _ => panic!("unexpected command"),
+    };
+    let mut plan = AccessPlan {
+        enabled: true,
+        mode: "include".into(),
+        allow: vec!["a.app".into(), "10:b.work".into()],
+        protect: true,
+        ..Default::default()
+    };
+    assert_eq!(list_apps(&run).unwrap()["apps"][0]["uid"], 10100);
+    assert!(plan.resolve(&run, 17892, 11053).is_err());
+    plan.allow.pop();
+    let owner_only = |name: &str, args: &[&str]| {
+        assert_ne!(args.last(), Some(&"10"));
+        run(name, args)
+    };
+    let target = plan.resolve(&owner_only, 17892, 11053).unwrap();
+    assert_eq!(target.apps[0].uid, 10100);
+    target.check(&owner_only).unwrap();
+    assert!(list_apps(&|_, _| Err(RunError::rejected("denied"))).is_err());
 }
 
 // protection_test.go: TestGuardAccessRequiresExplicitScope
@@ -93,7 +168,7 @@ fn guard_access_requires_explicit_scope() {
 }
 
 #[test]
-fn hidden_uid_shares_and_ambiguous_packages_are_ineligible() {
+fn hidden_uid_shares_and_ambiguous_packages_are_labelled() {
     let run = |name: &str, args: &[&str]| {
         assert_eq!(name, "cmd");
         if args == ["user", "list"] {
@@ -119,9 +194,63 @@ fn hidden_uid_shares_and_ambiguous_packages_are_ineligible() {
     let plan =
         parse_access(br#"{"network":"apps","mode":"exclude","allow":[],"deny":[]}"#).unwrap();
     let t = plan.resolve(&run, 21111, 21112).unwrap();
-    assert_eq!(ranges(&t.apps), ["11001", "11999"]);
+    assert_eq!(t.users, [0]);
+    assert!(t.apps.is_empty());
     assert_eq!((t.proxy_port(), t.resolver_port()), (21111, 21112));
     assert!(t.check(&run).is_ok());
+}
+
+#[test]
+fn whole_user_ranges_follow_shared_uid_exceptions() -> anyhow::Result<()> {
+    let run = |_: &str, args: &[&str]| {
+        Ok(match args {
+            ["user", "list"] => "UserInfo{10:work:0}",
+            [.., "0"] => "package:a.one uid:10042\npackage:a.two uid:10042",
+            [.., "10"] => "package:a.one uid:1010042",
+            _ => unreachable!(),
+        }
+        .to_owned())
+    };
+    let mut p = parse_access(br#"{"network":"apps","enabled":true,"mode":"exclude","allow":[],"deny":["gone.app","a.one","a.two"]}"#)?;
+    let target = p.resolve(&run, 17892, 11053)?;
+    assert_eq!(target.apps.len(), 1);
+    replace_users("1234abcd", &target, &|_, args| {
+        assert_eq!(
+            args[0],
+            "*mangle\n-F CFR_1234abcd_U\n-A CFR_1234abcd_U -m owner --uid-owner 10042 -j RETURN\n-A CFR_1234abcd_U -m owner --uid-owner 10000-19999 -j CFR_1234abcd_O\n-A CFR_1234abcd_U -m owner --uid-owner 1010000-1019999 -j CFR_1234abcd_O\nCOMMIT\n"
+        );
+        Ok(String::new())
+    })?;
+    p.enabled = false;
+    let all = p.resolve(
+        &|_, args| {
+            assert_eq!(args, ["user", "list"]);
+            Ok("UserInfo{10:work:0}".into())
+        },
+        17892,
+        11053,
+    )?;
+    assert_eq!(all.users, [0, 10]);
+    assert!(all.apps.is_empty() && !all.is_empty());
+    all.check(&|_, _| panic!("whole ranges do not depend on installed packages"))?;
+    Ok(())
+}
+
+#[test]
+fn bypass_includes_clat_interfaces() {
+    let filter = Bypass {
+        no_mobile: true,
+        ..Default::default()
+    };
+    let mobile = filter.selectors(false);
+    assert!(mobile.iter().any(|s| s == "-o v4-rmnet+"));
+    assert!(mobile.iter().any(|s| s == "-o v4-ccmni+"));
+    assert!(!mobile.iter().any(|s| s == "-o v4-wlan+"));
+    let wifi = Bypass {
+        no_wifi: true,
+        ..Default::default()
+    };
+    assert_eq!(wifi.selectors(false), ["-o wlan+", "-o v4-wlan+"]);
 }
 
 #[test]
@@ -209,4 +338,12 @@ fn duplicate_package_in_other_users() {
     let t = p.resolve(&run, 17892, 11053).unwrap();
     assert_eq!(ranges(&t.apps), ["10134", "1010134", "99910134"]);
     assert!(t.valid() && t.check(&run).is_ok());
+    let unavailable = |name: &str, args: &[&str]| {
+        if args == ["user", "list"] {
+            Err(RunError::timeout())
+        } else {
+            run(name, args)
+        }
+    };
+    assert!(p.resolve(&unavailable, 17892, 11053).is_err());
 }

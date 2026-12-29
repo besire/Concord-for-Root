@@ -88,10 +88,15 @@ impl Controller {
             plan.network != "loopback" || !self.opts.private_proxy,
             "仅本机代理与私有认证冲突，请检查设置"
         );
-        let target = self.resolve(&plan)?;
-        let started = if self.pid().is_none() {
+        let mut target = self.resolve(&plan)?;
+        let fresh = self.pid().is_none();
+        let wifi = fresh && !target.is_empty() && matches!(plan.matched_wifi(), Ok(Some(_)));
+        if wifi {
+            target = Target::default();
+        }
+        let started = if fresh {
             let base = self.store.read(ACTIVE)?;
-            let bytes = if target.apps.is_empty() && target.dns.is_empty() {
+            let bytes = if target.is_empty() {
                 base
             } else {
                 self.overlay(&base, &target)?
@@ -104,7 +109,7 @@ impl Controller {
             self.launch(mode)?
         };
         self.activate_scope(mode, &plan, &target, |writer, next| {
-            if started.is_some() && (!next.apps.is_empty() || !next.dns.is_empty()) {
+            if started.is_some() && !next.is_empty() {
                 // The new process already loaded the validated listeners.
                 network::preflight(next, writer.run)?;
                 if next.dns == "device" {
@@ -119,7 +124,11 @@ impl Controller {
             if let Some(child) = started {
                 reap_failed(child);
             }
-        })
+        })?;
+        if wifi {
+            self.store.save(PAUSED, WIFI_PAUSE)?;
+        }
+        Ok(())
     }
 
     pub(super) fn activate_scope(
@@ -129,11 +138,12 @@ impl Controller {
         target: &Target,
         apply: impl FnOnce(&Writer<'_>, &Target) -> Result<()>,
     ) -> Result<()> {
+        let protect = plan.protect && !target.apps.is_empty();
         let mut staged = false;
         let writer = self.writer()?;
         let install = || {
             self.authorized(mode)?;
-            staged = network::prepare_protection(&self.store, plan.protect, target, writer.run)?;
+            staged = network::prepare_protection(&self.store, protect, target, writer.run)?;
             apply(&writer, target)?;
             if !self.store.exists(ACCESS_FILE) {
                 self.store.save_json(ACCESS_FILE, plan)?;
@@ -166,12 +176,23 @@ impl Controller {
         let _ = self.store.remove(FAULT);
         let _ = self.store.remove(INTERRUPTED);
         let _ = self.store.remove("route-event.json");
-        network::commit_protection(&self.store, plan.protect, staged, writer.run)
+        network::commit_protection(&self.store, protect, staged, writer.run)
     }
 
     pub fn boot(&self) -> Result<bool> {
-        if self.pid().is_none() {
+        if self.pid().is_some() {
+            return Ok(self.opts.resume && self.store.exists(ENABLED));
+        }
+        {
             let writer = self.writer()?;
+            // A delayed boot retry must not supersede this boot's guardian.
+            if self.opts.resume
+                && self.restart_wanted()
+                && let Some(lease) = Lease::current(&self.store, now())
+                && lease.boot == network::boot_id()?
+            {
+                return Ok(true);
+            }
             writer.cancel();
             let _ = self.store.remove(BUDGET);
             writer.cleanup(false)?;
@@ -179,7 +200,7 @@ impl Controller {
         if !self.opts.resume || !self.store.exists(ENABLED) {
             return Ok(false);
         }
-        self.start_service(Start::Manual)?;
+        self.start_service(Start::Boot)?;
         Ok(true)
     }
 }
@@ -213,6 +234,40 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(!path.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn boot_retry_leaves_ongoing_recovery_in_charge() -> Result<()> {
+        let dir = TestDir::new();
+        let s = &dir.store;
+        let mut ctl = Controller::new(s.clone(), s.path("bin/ctl"));
+        ctl.opts.auto_restart = true;
+        s.save(ENABLED, b"1\n")?;
+        let at = now();
+        let lease = Lease::new(at)?;
+        s.save_json(LEASE, &lease)?;
+        s.save_json(BUDGET, &[at])?;
+        assert!(ctl.boot()?);
+        assert!(lease.active(s, at));
+        assert_eq!(recent(s, at)?, [at]);
+        Ok(())
+    }
+
+    #[test]
+    fn boot_install_failure_keeps_enabled_for_retry() -> Result<()> {
+        let dir = TestDir::new();
+        let s = &dir.store;
+        let ctl = Controller::new(s.clone(), s.path("bin/ctl"));
+        s.save(ENABLED, b"original")?;
+        let plan = network::read_access(s)?;
+        let target = Target::default();
+        let failure = ctl.activate_scope(Start::Boot, &plan, &target, |_, _| bail!("rules"));
+        assert_eq!(failure.unwrap_err().to_string(), "rules");
+        assert_eq!(s.read(ENABLED)?, b"original");
+        ctl.activate_scope(Start::Boot, &plan, &target, |_, _| Ok(()))?;
+        assert_eq!(s.read(ENABLED)?, b"original");
+        assert!(!s.exists(FAULT));
         Ok(())
     }
 

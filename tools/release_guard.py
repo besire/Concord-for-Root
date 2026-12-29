@@ -21,7 +21,10 @@ ARM = "aarch64-linux-android"
 MODULE = {
     "bin/ctl",
     "bin/concord",
+    "geoip.metadb",
+    "GeoSite.dat",
     "module.prop",
+    "action.sh",
     "customize.sh",
     "bridge.sh",
     "uninstall.sh",
@@ -32,6 +35,7 @@ MODULE = {
     "webroot/ui.css",
     "licenses/concord/LICENSE",
     "licenses/concord/THIRD_PARTY_NOTICES.md",
+    "licenses/meta-rules-dat/LICENSE",
 }
 RUNTIME = (
     b"\xff Go buildinf:",
@@ -95,6 +99,8 @@ def preflight():
     lock = check_locks()
     assert lock["toolchain"]["target"] == ARM and lock["toolchain"]["api"] == 24
     assert digest(WORK / "src.tgz") == lock["concord"]["archive_sha256"]
+    for name, entry in lock["geodata"].items():
+        assert digest(WORK / name) == entry["sha256"], name
     return lock
 
 
@@ -241,19 +247,24 @@ def delivery():
     info = json.loads(build.read_bytes())
     assert info["package"] == package.name and info["sha256"] == digest(package)
     assert set(info["files"]) == {"concord", "ctl"}
+    geodata = check_locks()["geodata"]
+    assert info["inputs"]["geodata"] == geodata
     archive(package, MODULE)
     with ZipFile(package) as z:
         for name in info["files"]:
             data = z.read("bin/" + name)
             assert data == (WORK / (name + "-android")).read_bytes()
             assert sha256(data).hexdigest() == info["files"][name]["sha256"]
+        for name, entry in geodata.items():
+            assert sha256(z.read(name)).hexdigest() == entry["sha256"], name
         for key in MODULE:
-            if key.startswith(("bin/", "licenses/")):
+            if key.startswith(("bin/", "licenses/")) or key in geodata:
                 continue
             data = z.read(key)
             assert data == (ROOT / "module" / key).read_bytes()
             assert b"mockKSU" not in data and b"\r" not in data
-        assert z.read("licenses/concord/LICENSE") == (ROOT / "LICENSE").read_bytes()
+        for project in ("concord", "meta-rules-dat"):
+            assert z.read(f"licenses/{project}/LICENSE") == (ROOT / "LICENSE").read_bytes()
         assert b"## Concord for Root build appendix" in z.read(
             "licenses/concord/THIRD_PARTY_NOTICES.md"
         )
@@ -264,7 +275,12 @@ def delivery():
     )
     assert all(
         not key.startswith(("work/", "dist/"))
-        or key in {"dist/build.json", "work/src.tgz"}
+        or key in {
+            "dist/build.json",
+            "work/src.tgz",
+            "work/geoip.metadb",
+            "work/GeoSite.dat",
+        }
         for key in listing
     )
     archive(source, listing)

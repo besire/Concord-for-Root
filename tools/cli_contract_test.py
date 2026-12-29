@@ -25,9 +25,11 @@ DEFAULTS = {
     "autoRestart": False,
     "privateProxy": False,
     "resume": True,
-    "disconnect": False,
+    "disconnect": True,
     "timeout": 2200,
     "site": "google",
+    "dohDomestic": ["https://223.5.5.5/dns-query", "https://1.12.12.12/dns-query"],
+    "dohForeign": ["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"],
     "ports": {"mixed": 17891, "api": 19091, "tproxy": 17892, "dns": 11053},
     "engine": {
         "concurrent": False,
@@ -239,6 +241,13 @@ def access(ctl):
         "allow": ["z.test", "a.test", "z.test"],
         "deny": ["a.test", "b.test", "b.test"],
     }
+    names = [' 家里, "客厅" 5G ', "公司"]
+    saved = ctl("access", {**good, "wifiPause": names})
+    assert saved["wifiConfigured"] and ctl("wifi-list")["names"] == names
+    for view in [saved, ctl("status"), ctl("history")]:
+        assert "家里" not in str(view)
+    ctl("access", {**good, "network": "apps", "protect": True, "wifiPause": names},
+        error="异常阻断与 Wi-Fi 自动暂停不能同时启用")
     expected = {**good, "allow": ["a.test", "z.test"], "deny": ["a.test", "b.test"]}
     for mode in ("include", "exclude"):
         expected["mode"] = mode
@@ -389,9 +398,9 @@ def journals(ctl):
     # any system commands, but only after validating the complete record.
     for dns, ipv6, legacy, batch in [
         (False, False, 26, 6),
-        (True, False, 62, 15),
+        (True, False, 64, 15),
         (False, True, 49, 12),
-        (True, True, 67, 16),
+        (True, True, 69, 16),
     ]:
         target = {"apps": apps}
         if dns:

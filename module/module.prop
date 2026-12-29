@@ -1,6 +1,7 @@
 id=concord_root
 name=Concord for Root
-version=0.1.0-alpha.9
-versionCode=9
+version=0.2.0-beta.1
+versionCode=10
 author=Concord for Root
 description=独立 Concord 核心与离线面板 · 双栈应用代理、分流覆写、异常恢复与可选白名单阻断 · 首装关闭
+updateJson=https://raw.githubusercontent.com/besire/Concord-for-Root/main/update.json

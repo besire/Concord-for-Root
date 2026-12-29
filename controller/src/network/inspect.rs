@@ -1,5 +1,5 @@
-//! Read back the policy and hit counts only on explicit inspection. The
-//! fast status snapshot never executes firewall or routing commands.
+//! Only manual inspection samples traffic. Route events verify policy alone.
+//! The fast status snapshot never executes firewall or routing commands.
 
 use anyhow::{Result, anyhow, ensure};
 use serde::Serialize;
@@ -34,7 +34,15 @@ pub(super) fn has_route(lines: &str, pattern: &str) -> bool {
 
 pub fn verify_policy(s: &Session, run: &NetRun<'_>) -> Result<()> {
     // An empty data whitelist still intercepts netd DNS under UID 0.
-    let uid = s.target.apps.first().map_or(0, |app| app.uid).to_string();
+    let t = &s.target;
+    let uid = if t.users.is_empty() {
+        t.apps.first().map_or(0, |app| app.uid)
+    } else {
+        (10000..20000)
+            .find(|uid| t.apps.binary_search_by_key(uid, |app| app.uid).is_err())
+            .unwrap_or(0)
+    }
+    .to_string();
     for &family in s.target.families() {
         let rules = run("ip", &[family, "rule", "show"])?;
         check_local_rule(&s.target, &rules)?;
@@ -93,10 +101,22 @@ fn is_zero(n: &u64) -> bool {
 }
 
 pub fn counters(s: &Session, run: &NetRun<'_>) -> Result<Hits> {
+    read_chain(s, run, false)
+}
+
+fn read_chain(s: &Session, run: &NetRun<'_>, marks: bool) -> Result<Hits> {
     let mut h = Hits::default();
-    let chain = format!("CFR_{}_I", s.id);
+    let (suffix, target) = if marks {
+        ("O", "MARK")
+    } else {
+        ("I", "TPROXY")
+    };
+    let chain = format!("CFR_{}_{suffix}", s.id);
     for table in s.target.tables() {
         let v6 = table.tool == "ip6tables";
+        if marks && v6 && !s.target.ipv6 {
+            continue;
+        }
         let text = run(
             table.tool,
             &["-w", "2", "-t", "mangle", "-n", "-v", "-x", "-L", &chain],
@@ -104,7 +124,7 @@ pub fn counters(s: &Session, run: &NetRun<'_>) -> Result<Hits> {
         let mut seen = 0;
         for line in text.lines() {
             let f: Vec<_> = line.split_whitespace().collect();
-            if f.len() < 4 || f[2] != "TPROXY" {
+            if f.len() < 4 || f[2] != target {
                 continue;
             }
             let tcp = match f[3] {
@@ -147,8 +167,36 @@ pub fn counters(s: &Session, run: &NetRun<'_>) -> Result<Hits> {
             }
         }
         let expected = if !v6 || s.target.ipv6 { 3 } else { 0 }
-            | if s.target.dns == "device" { 12 } else { 0 };
+            | if !marks && s.target.dns == "device" {
+                12
+            } else {
+                0
+            };
         ensure!(seen == expected, "缺少 TCP 或 UDP 规则计数");
     }
     Ok(h)
+}
+
+impl Hits {
+    fn data_packets(&self) -> [u64; 4] {
+        [
+            self.tcp.wrapping_sub(self.tcp6),
+            self.udp.wrapping_sub(self.udp6),
+            self.tcp6,
+            self.udp6,
+        ]
+    }
+}
+
+/// Sample the TPROXY window around the MARK window so a packet delivered
+/// between two reads cannot look lost. DNS uses a separate marking chain.
+pub fn inspect_traffic(s: &Session, run: &NetRun<'_>) -> Result<Option<Hits>> {
+    let received = counters(s, run)?.data_packets();
+    let marked = read_chain(s, run, true)?.data_packets();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let next_marked = read_chain(s, run, true)?.data_packets();
+    let hits = counters(s, run)?;
+    let next_received = hits.data_packets();
+    let stalled = (0..4).any(|i| next_marked[i] > marked[i] && next_received[i] <= received[i]);
+    Ok((!stalled).then_some(hits))
 }

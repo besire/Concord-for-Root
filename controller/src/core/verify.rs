@@ -1,5 +1,5 @@
 //! Validate the candidate offline, then compare the running engine with the
-//! committed preferences. A non-info warning rejects the entire candidate.
+//! committed preferences. Only quarantined nodes may be skipped.
 use crate::{ACTIVE, Controller, OFFLINE, platform, settings::PROXY_USER};
 use anyhow::{Result, anyhow, ensure};
 use serde::Deserialize;
@@ -11,12 +11,17 @@ use std::time::Duration;
 struct Warning {
     level: String,
     code: String,
+    subject: Option<Subject>,
 }
 
-#[derive(Deserialize, Default)]
-#[serde(default)]
+#[derive(Deserialize)]
+struct Subject {
+    name: String,
+}
+
+#[derive(Deserialize)]
 struct Report {
-    warnings: Option<Vec<Warning>>,
+    warnings: Vec<Warning>,
 }
 
 #[derive(Deserialize, Default)]
@@ -36,19 +41,54 @@ struct EngineState {
 
 const INVALID: &str = "核心校验失败，请检查协议和节点字段";
 
-fn check_warnings(data: &[u8]) -> Result<()> {
+fn check_warnings(data: &[u8], name: &str) -> Result<Vec<String>> {
     let report: Report = serde_json::from_slice(data).map_err(|_| anyhow!(INVALID))?;
-    for warning in report.warnings.unwrap_or_default() {
-        ensure!(
-            warning.level.eq_ignore_ascii_case("info"),
-            "核心报告配置警告，未替换现有配置"
-        );
+    let runtime = matches!(name, "startup.yaml" | "transparent.yaml");
+    let warnings = report.warnings;
+    let mut skipped = Vec::new();
+    for w in &warnings {
+        if w.code == "proxy_quarantined" {
+            skipped.push(
+                w.subject
+                    .as_ref()
+                    .ok_or_else(|| anyhow!(INVALID))?
+                    .name
+                    .clone(),
+            );
+        }
     }
-    Ok(())
+    for w in warnings {
+        if w.code == "proxy_quarantined" {
+            continue;
+        }
+        // A preview also reports the references we are about to remove.
+        // The cleaned candidate must pass normal validation afterwards.
+        if name == "preview.yaml"
+            && !skipped.is_empty()
+            && matches!(
+                w.code.as_str(),
+                "group_members_dropped" | "group_default_ignored" | "group_refused"
+            )
+        {
+            continue;
+        }
+        if runtime {
+            ensure!(
+                w.code == "proxy_option" && w.level == "info",
+                "运行配置存在警告"
+            );
+        } else {
+            ensure!(
+                w.level.eq_ignore_ascii_case("info"),
+                "核心报告配置警告，未替换现有配置"
+            );
+        }
+    }
+    Ok(skipped)
 }
 
 impl Controller {
-    pub fn validate(&self, name: &str) -> Result<()> {
+    pub fn validate(&self, name: &str) -> Result<Vec<String>> {
         let mut command = Command::new(&self.core);
         command
             .current_dir(&self.store.root)
@@ -56,19 +96,7 @@ impl Controller {
         let result = platform::run(&mut command, &[], Duration::from_secs(12))
             .map_err(|_| anyhow!(INVALID))?;
         ensure!(result.status.success(), INVALID);
-        if matches!(name, "startup.yaml" | "transparent.yaml") {
-            let report: Report =
-                serde_json::from_slice(&result.stdout).map_err(|_| anyhow!(INVALID))?;
-            ensure!(
-                // Keep existing protocol information compatible. Runtime DNS and
-                // listener injection must not introduce any diagnostics.
-                report.warnings.is_some_and(|rows| rows
-                    .iter()
-                    .all(|w| w.code == "proxy_option" && w.level == "info")),
-                "运行配置存在警告"
-            );
-        }
-        check_warnings(&result.stdout)
+        check_warnings(&result.stdout, name)
     }
 
     pub fn verify_engine(&self) -> Result<()> {
@@ -109,14 +137,30 @@ impl Controller {
 mod tests {
     use super::*;
     #[test]
+    fn quarantine_only() -> Result<()> {
+        let single = br#"{"warnings":[{"level":"warning","code":"proxy_quarantined","subject":{"kind":"node","name":"bad"}}]}"#;
+        for path in [
+            "preview.yaml",
+            "candidate.yaml",
+            "startup.yaml",
+            "transparent.yaml",
+        ] {
+            assert_eq!(check_warnings(single, path)?, ["bad"]);
+        }
+        let other = br#"{"warnings":[{"level":"warning","code":"proxy_quarantined","subject":{"name":"bad"}},{"level":"warning","code":"proxy_option"}]}"#;
+        assert!(check_warnings(other, "preview.yaml").is_err());
+        Ok(())
+    }
+
+    #[test]
     fn reject_warnings_and_malformed_validation() {
-        assert!(check_warnings(br#"{"warnings":[{"level":"Info"}]}"#).is_ok());
+        assert!(check_warnings(br#"{"warnings":[{"level":"Info"}]}"#, "candidate.yaml").is_ok());
         for input in [
             br#"{"warnings":[{"level":"warning"}]}"#.as_slice(),
             br#"{"warnings":[{}]}"#,
             b"{",
         ] {
-            assert!(check_warnings(input).is_err());
+            assert!(check_warnings(input, "candidate.yaml").is_err());
         }
     }
 }

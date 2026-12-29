@@ -13,6 +13,9 @@ impl Controller {
             "supervised":supervised,"address":local(self.opts.ports.mixed).to_string(),
             "settings":self.opts,"paused":store.exists(PAUSED)&&supervised,
         });
+        if supervised && store.read(PAUSED).is_ok_and(|reason| reason == WIFI_PAUSE) {
+            out["wifiPaused"] = true.into();
+        }
         if Lease::current(store, now()).is_some() && self.restart_wanted() {
             out["recovering"] = true.into();
         }
@@ -44,7 +47,8 @@ impl Controller {
             out["routeEvent"] = event;
         }
         let primary = config::primary_group(store);
-        if let Ok(catalog) = self.catalog()
+        let catalog = self.catalog().ok();
+        if let Some(catalog) = &catalog
             && let Some(group) = catalog.proxies.get(&primary)
             && !group.members().is_empty()
         {
@@ -86,8 +90,33 @@ impl Controller {
             }
         }
         config::describe_profiles(store, &mut out);
+        if let Some(changes) = out
+            .get_mut("selectionChanges")
+            .and_then(Value::as_array_mut)
+        {
+            let planned = if supervised { None } else { self.groups().ok() };
+            for change in changes {
+                let key = change["group"].as_str().unwrap();
+                change["now"] = if let Some(view) = &planned {
+                    view["groups"][key]["now"].clone()
+                } else {
+                    json!(
+                        catalog
+                            .as_ref()
+                            .and_then(|c| c.proxies.get(key))
+                            .map(|g| &g.now)
+                    )
+                };
+            }
+        }
         match network::read_access(store) {
-            Ok(plan) => out["access"] = json!(plan),
+            Ok(mut plan) => {
+                if !plan.wifi_pause.is_empty() {
+                    out["wifiConfigured"] = true.into();
+                    plan.wifi_pause.clear();
+                }
+                out["access"] = json!(plan);
+            }
             Err(e) => out["networkFault"] = e.to_string().into(),
         }
         self.describe_network(&mut out);
@@ -114,9 +143,16 @@ impl Controller {
             }
             Ok(Some(session)) => {
                 let t = &session.target;
-                out["capture"] = json!({"count":t.apps.len(),"dns":t.dns});
+                out["capture"] = if t.users.is_empty() {
+                    json!({"count":t.apps.len(),"dns":t.dns})
+                } else {
+                    json!({"users":t.users,"excluded":t.apps.len(),"dns":t.dns})
+                };
                 if t.ipv6 {
                     out["capture"]["ipv6"] = true.into();
+                }
+                if !t.missing.is_empty() {
+                    out["capture"]["missing"] = json!(t.missing);
                 }
                 if !session.ready || out["running"] != true {
                     out["networkFault"] = "请结束接管以清理残留规则".into();
@@ -130,6 +166,25 @@ impl Controller {
 mod tests {
     use super::*;
     use crate::store::TestDir;
+    #[test]
+    fn capture_reports_users_and_exclusions_instead_of_app_count() -> anyhow::Result<()> {
+        let dir = TestDir::new();
+        let ctl = Controller::new(dir.store.clone(), dir.store.path("bin/ctl"));
+        let target = network::Target {
+            users: vec![0, 10],
+            ..Default::default()
+        };
+        dir.store
+            .save_json(network::CAPTURE_FILE, &network::new_session(target)?)?;
+        let mut out = json!({});
+        ctl.describe_network(&mut out);
+        assert_eq!(
+            out["capture"],
+            json!({"users":[0,10],"excluded":0,"dns":""})
+        );
+        Ok(())
+    }
+
     #[test]
     fn reads_do_not_change_recovery_state() -> anyhow::Result<()> {
         let dir = TestDir::new();

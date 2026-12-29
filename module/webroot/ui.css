@@ -827,11 +827,6 @@ nav [aria-current] use[href="#dash"] {
 .appItem[aria-pressed="true"] .mark svg {
   visibility: visible;
 }
-.shared {
-  flex: none;
-  font-size: 0.75rem;
-  color: var(--muted);
-}
 .empty {
   padding: 34px 15px;
   text-align: center;
@@ -1445,6 +1440,7 @@ textarea {
 #service .desc small,
 #tools .desc small,
 .priorityRule .desc b,
+.profile .desc small.selectionChange,
 .profile .desc small.quota {
   white-space: normal;
   overflow-wrap: anywhere;

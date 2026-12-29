@@ -23,6 +23,8 @@ const DAMAGED: &str = "转发记录损坏，请重启并检查模块";
 #[serde(default, rename_all = "PascalCase")]
 pub struct Session {
     pub target: Target,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offload: Option<[String; 2]>,
     #[serde(skip_serializing_if = "is_false")]
     pub batch: bool,
     #[serde(rename = "ID")]
@@ -65,7 +67,8 @@ pub(super) fn journal_field(key: &str, v: &Value) -> bool {
         "Boot" | "ID" | "package" | "dns" => v.is_string(),
         "Count" | "uid" | "proxyPort" | "resolverPort" => v.is_i64(),
         "Ready" | "Batch" | "ipv6" => v.is_boolean(),
-        "Target" | "filter" => v.is_object(),
+        "Target" | "filter" | "tether" => v.is_object(),
+        "users" | "missing" | "interfaces" | "local" | "Offload" => v.is_array(),
         "Apps" | "apps" => v
             .as_array()
             .is_some_and(|apps| apps.iter().all(|a| a.is_object() || a.is_null())),
@@ -77,15 +80,33 @@ pub fn read_session(store: &Store) -> Result<Option<Session>> {
     let Some(bytes) = store.optional(CAPTURE_FILE)? else {
         return Ok(None);
     };
-    const FIELDS: &[&str] = &["Target", "Batch", "ID", "Boot", "Count", "Ready"];
-    const TARGET: &[&str] = &["filter", "proxyPort", "resolverPort", "apps", "ipv6", "dns"];
+    const FIELDS: &[&str] = &["Target", "Batch", "ID", "Boot", "Count", "Ready", "Offload"];
+    const TARGET: &[&str] = &[
+        "filter",
+        "proxyPort",
+        "resolverPort",
+        "users",
+        "apps",
+        "missing",
+        "tether",
+        "ipv6",
+        "dns",
+    ];
     let s: Session = decode_scoped(
         &bytes,
-        &[FIELDS, TARGET, IDENTITY, FILTER_FIELDS].concat(),
+        &[
+            FIELDS,
+            TARGET,
+            IDENTITY,
+            FILTER_FIELDS,
+            &["interfaces", "local"],
+        ]
+        .concat(),
         journal_field,
         |parent, key| match parent {
             "" => FIELDS.contains(&key),
             "Target" => TARGET.contains(&key),
+            "tether" => matches!(key, "interfaces" | "local"),
             "filter" => FILTER_FIELDS.contains(&key),
             "apps" => IDENTITY.contains(&key),
             _ => false,
@@ -105,12 +126,52 @@ fn rollback(store: &Store, s: &mut Session, run: &NetRun<'_>, cause: anyhow::Err
     }
 }
 
+const OFFLOAD: [(&str, &str, &str, &str); 2] = [
+    ("settings", "global", "tether_offload_disabled", "1"),
+    (
+        "device_config",
+        "connectivity",
+        "override_tether_enable_bpf_offload",
+        "false",
+    ),
+];
+
+fn disable_offload(store: &Store, s: &mut Session, run: &NetRun<'_>) -> Result<()> {
+    let [hardware, bpf] = OFFLOAD
+        .map(|(tool, scope, key, _)| run(tool, &["get", scope, key]).map(|v| v.trim().to_owned()));
+    s.offload = Some([hardware?, bpf?]);
+    store.save_json(CAPTURE_FILE, s)?;
+    for (tool, scope, key, value) in OFFLOAD {
+        run(tool, &["put", scope, key, value])?;
+    }
+    Ok(())
+}
+
+fn restore_offload(s: &Session, run: &NetRun<'_>) {
+    let Some(values) = &s.offload else { return };
+    for ((tool, scope, key, disabled), value) in OFFLOAD.into_iter().zip(values) {
+        if !run(tool, &["get", scope, key]).is_ok_and(|v| v.trim() == disabled) {
+            continue;
+        }
+        let _ = if value == "null" {
+            run(tool, &["delete", scope, key])
+        } else {
+            run(tool, &["put", scope, key, value])
+        };
+    }
+}
+
 pub fn attach(store: &Store, s: &mut Session, run: &NetRun<'_>) -> Result<()> {
     let ops = operations(&s.target, &s.id, s.batch);
     ensure!(
         !ops.is_empty() && valid_boot(&s.boot) && !s.ready && s.count == 0,
         "接管参数无效"
     );
+    if s.target.tether.is_some()
+        && let Err(e) = disable_offload(store, s, run)
+    {
+        return rollback(store, s, run, e);
+    }
     for (i, op) in ops.iter().enumerate() {
         s.count = i + 1;
         if let Err(error) = store.save_json(CAPTURE_FILE, s) {
@@ -196,6 +257,7 @@ pub fn detach(store: &Store, s: &mut Session, run: &NetRun<'_>) -> Result<()> {
             .collect::<Vec<_>>(),
         );
     }
+    restore_offload(s, run);
     store.remove(CAPTURE_FILE)
 }
 
@@ -206,6 +268,7 @@ pub fn detach_current(store: &Store, run: &NetRun<'_>) -> Result<bool> {
         return Ok(false);
     };
     if s.boot != boot_id()? {
+        restore_offload(&s, run);
         store.remove(CAPTURE_FILE)?;
         return Ok(false);
     }

@@ -2,26 +2,25 @@
 
 # Concord for Root
 
-**纯 Rust 控制器 · 纯 Rust 核心 · 单 ZIP 零伴侣 APK 的 Android KernelSU 双栈透明代理模块**
+**Android 双栈透明代理模块 · Rust 控制器与 Concord 核心 · 单 ZIP 安装**
 
 [![Platform](https://img.shields.io/badge/Android-arm64%20%7C%20API%2024%2B-3DDC84?logo=android&logoColor=white)](#环境要求与已知边界)
-[![Root](https://img.shields.io/badge/Root-KernelSU%20%7C%20SukiSU-0A66C2)](#快速开始)
-[![Runtime](https://img.shields.io/badge/Stack-Pure%20Rust%20%7C%20Zero%20APK-DEA584?logo=rust&logoColor=white)](#为什么做-concord-for-root)
-[![Version](https://img.shields.io/badge/Release-0.1.0--alpha.9-orange)](#快速开始)
+[![Root](https://img.shields.io/badge/Root-KernelSU%20%7C%20Magisk%20%7C%20APatch-0A66C2)](#快速开始)
+[![Version](https://img.shields.io/badge/Release-0.2.0--beta.1-orange)](#快速开始)
 [![License](https://img.shields.io/badge/License-GPL--3.0--or--later-blue)](LICENSE)
 
-[界面预览](#界面预览) · [核心亮点](#核心亮点) · [对比传统方案](#为什么做-concord-for-root) · [快速开始](#快速开始) · [数据面架构](#数据面架构) · [从源码构建](#从源码构建) · [已知边界](#环境要求与已知边界)
+[界面预览](#界面预览) · [核心亮点](#核心亮点) · [快速开始](#快速开始) · [数据面架构](#数据面架构) · [从源码构建](#从源码构建) · [已知边界](#环境要求与已知边界)
 
 </div>
 
 ---
 
-**Concord for Root** 是一个为 KernelSU / SukiSU 设计的单机 Root 透明代理模块：一个 ZIP 包内集成独立的纯 Rust 代理核心（[Concord](https://github.com/concord-net/concord)）、纯 Rust 原生控制器 `ctl` 与零外链离线 WebUI。
-
-无需安装伴侣 APK，无需维护脆弱的 Shell 规则脚本，首装默认关闭、卸载干净无残留。
+**Concord for Root** 可通过 KernelSU / SukiSU、Magisk 或 APatch 管理器安装。一个 ZIP 内含 [Concord](https://github.com/concord-net/concord) 代理核心、Rust 控制器 `ctl`、离线 WebUI 和地理分流数据。首次安装默认关闭。
 
 > [!NOTE]
-> 当前处于 **`alpha` 公开测试阶段**。已在 Android 17（Linux 6.12 / HyperOS / SukiSU Ultra）完成全链路真机闭环验收（双栈 TPROXY 数据 + DNS、纯 5G IPv6、小米双开多用户、开机自启与 `netd` 重启秒级自愈）；跨机型与更多 ROM 适配正在持续推进，欢迎提 Issue 反馈设备环境。
+> 当前处于 **`beta` 公开测试阶段**。本版[更新日志](CHANGELOG.md)所列的新接管规则和开机流程尚未经过真机验证。
+>
+> 已在 Android 17（Linux 6.12 / HyperOS / SukiSU Ultra）完成全链路真机闭环验收（双栈 TPROXY 数据 + DNS、纯 5G IPv6、小米双开多用户、开机自启与 `netd` 重启秒级自愈）；跨机型与更多 ROM 适配正在持续推进，欢迎提 Issue 反馈设备环境。
 
 ## 界面预览
 
@@ -54,19 +53,6 @@
 
 > 想先在电脑浏览器里体验完整交互？可从 Release 附件下载独立的 `Concord-Preview.html`（内置虚拟演示数据，完全离线运行）。
 
-## 为什么做 Concord for Root？
-
-市面上主流 Root 透明代理模块大多采用「Shell 脚本 + Go 核心」的架构。在 Android 15–17 新内核与魔改 ROM 上，Shell 脚本容易遇到冻结器挂死、规则半吊子残留、多用户双开漏抓和 `netd` 重启掉规则等问题。**Concord for Root 选择用纯 Rust 从底重写整个控制面：**
-
-| 维度 | 传统 Shell + Go 核心模块 | Concord for Root |
-|---|---|---|
-| **控制面实现** | `sh / awk / grep` 拼装规则，异常退出易留脏规则 | 纯 Rust 单一静态二进制 `ctl`，带预写日志（journal）与逐级逆操作回滚 |
-| **代理核心与占用** | Go 运行时核心（mihomo / sing-box） | 纯 Rust Concord 核心，无 Go 运行时，真机稳态约 `18–25 MB` RSS |
-| **管理界面** | 纯手改配置或额外安装伴侣 APK | 模块 ZIP 内置原生风格离线 WebUI，零 APK、零外部静态资源 |
-| **无 `xt_addrtype` / CT zone 的透明 DNS** | 常退回 `nat REDIRECT` 或干脆全局禁 IPv6 | 纯双栈 `TPROXY 53` → Concord 原生 `type: dns` + `0:3005` 隔离，**零 `nat` 表依赖、保留完整 IPv6** |
-| **Android 冻结器与 `netd` 重启** | 后台常被 cgroup v2 冻结，`zygote/netd` 重启后规则易丢 | 启动自动脱离 `apps/uid_*` 冻结组；Netlink 监听 `netd` 规则重置，**秒级自动重建恢复** |
-| **防泄流与异常恢复** | 核心崩溃后多需手工排查或重跑脚本 | 独立 `guardian` 进程自动清理；支持白名单可选「异常阻断（fail-closed）」 |
-
 ## 核心亮点
 
 - **双栈纯 TPROXY 数据 + 设备级透明 DNS**
@@ -80,23 +66,27 @@
   - **宽容的协议与规则集兼容**：支持 `ss / vmess / vless / trojan / hysteria2 / tuic / anytls / mieru / ssr / snell / naive / socks5 / http` 等核心原生协议及 `port-range`、`filter / exclude-filter`、`HTTPS / inline` `rule-providers` 与 `RULE-SET`。
   - **可视化排障**：活动连接列表（一键加分流覆写规则）、独立区分的 Data / DNS 双栈内核命中计数、回环 SOCKS5 诊断自检、运行事件日志与私人 DNS / VPN 冲突提示。
 - **事件驱动的切网与自愈**
-  - 监督进程通过 `NETLINK_ROUTE` 监听地址与路由规则变更（零周期轮询省电）：Wi-Fi ↔ 5G 切换自动清理失效旧 IP 连接，遇到开机二次 `zygote/netd` 重启清空策略路由时自动重建并验证通过。
+  - 监督进程通过 `NETLINK_ROUTE` 监听地址与路由规则变更，切网时清理失效旧 IP 连接，发现策略路由丢失时尝试重建。
 
 ## 快速开始
 
 ### 1. 下载并校验模块
 前往 [Releases](../../releases) 下载最新 `Concord-for-Root-*-arm64.zip` 与 `SHA256SUMS`，核对哈希一致。
 
+支持 `updateJson` 的管理器可通过 [update.json](update.json) 检查更新。预发布版也使用对应标签的下载地址。发布工作流在附件上传成功后才更新 main 上的版本信息。
+
 > 刷入前请先停止并关闭手机上的 VPN 及其他透明代理模块（如 Surfing / Box4Magisk），避免 TPROXY 端口或策略路由冲突。
 
 ### 2. 刷入并重启
-在支持模块 WebUI 的 KernelSU / SukiSU 管理器中安装 ZIP 并重启手机。
-- 模块遵循**首装关闭原则**：重启后不会篡改网络，等待你完成配置后手动开启。
+在 KernelSU / SukiSU、Magisk 或 APatch 管理器中安装 ZIP 并重启手机。按 [Magisk 官方安装规范](https://topjohnwu.github.io/Magisk/guides.html#magisk-module-installer)，管理器安装无需 `META-INF`，此包不支持 recovery 刷入。
+- 安装或升级会把 `geoip.metadb` 和 `GeoSite.dat` 移到 `/data/adb/concord_root/runtime/`，首次使用 GEOIP、GEOSITE 规则无需从 GitHub 下载这两份数据。
+- Magisk 本身不提供模块 WebUI。导入和管理配置需使用兼容的第三方 WebUI 应用。
+- 配置就绪后，可用管理器的操作按钮执行 `action.sh`。服务已运行时停止，否则启动，结果以一行中文显示。
 
 ### 3. 导入配置并启动
-1. 在管理器中打开 **Concord for Root** 模块的 WebUI；
+1. 用管理器或第三方 WebUI 应用打开 **Concord for Root**。
 2. 在首页或「配置」页导入订阅链接（HTTPS）、配置文件或节点链接；
-3. 按需进入「应用访问控制」配置白/黑名单，或在「设置 → 网络与 DNS」开启 **设备 DNS** 与 **同时代理 IPv6**；
+3. 按需进入「应用访问控制」配置白名单或黑名单，或在「设置 → 网络与 DNS」开启 **设备 DNS** 与 **同时代理 IPv6**。
 4. 返回首页点击启动，进入「设置 → 诊断与自检」确认内核计数增长与回环自检通过即可日用。
 
 ## 数据面架构
@@ -127,16 +117,15 @@ flowchart TD
 
 ## 从源码构建
 
-项目采用完全可复现的离线构建链（同时提供 GitHub Actions 自动化构建与校验）。
+在 Ubuntu 24.04 x86_64 或 WSL 的 Linux 文件系统下构建。按 [sources.lock.json](sources.lock.json) 准备 Rust `1.100.0`（含 `aarch64-linux-android` 目标）、Android NDK `r28c`、Clang 21、CMake、Ninja、Python 3 和 Cargo 依赖。
 
-**构建依赖**（需在 Linux x86_64 或 WSL Ubuntu 24.04 的 Linux 文件系统下执行）：
-- 锁定版本见 [sources.lock.json](sources.lock.json)：Rust `1.100.0`（含 `aarch64-linux-android` 目标）、Android NDK `r28c`、`clang / cmake / ninja / python3`、校验过的 Concord 上游源码包 `work/src.tgz`。
+同版 `-source.zip` 已包含 `work/src.tgz`、`work/geoip.metadb` 和 `work/GeoSite.dat`。从仓库检出时，GitHub Actions 在联网准备阶段用 [ci_setup.sh](tools/ci_setup.sh) 下载并校验这些输入。准备完成后离线执行以下命令。
 
 ```bash
 # 全量构建（核心 + 控制器 + 单测 + 双端 Clippy + 模块 ZIP + 源码包 + 校验清单）
 bash tools/build.sh
 
-# 验证产出物完整性与纯 Rust 边界
+# 验证产出物完整性与构建边界
 python3 -B tools/release_guard.py
 (cd dist && sha256sum -c SHA256SUMS)
 ```
@@ -146,25 +135,28 @@ python3 -B tools/release_guard.py
 bash tools/controller.sh
 ```
 
-详细构建环境配置与 111 项 Rust 单测 / 80 项网络契约 / 15 项恢复窗口 / Playwright UI 回归说明见 [TESTING.md](TESTING.md)。
+[CI](.github/workflows/ci.yml) 在 Ubuntu 24.04 上分别用 nft 和 legacy 两种 iptables 后端运行模块、订阅、网络、保护和恢复测试。复测步骤见 [TESTING.md](TESTING.md)。
+
+[上游同步](.github/workflows/sync-upstream.yml) 每天检查 Concord，构建和测试通过后提交注明上游版本和提交的 PR。维护者审核合并后，推送与模块版本一致的 `v` 标签触发[发布](.github/workflows/release.yml)。
 
 ## 环境要求与已知边界
 
-### 运行要求
-- **架构与系统**：`arm64-v8a`，Android 7.0（API 24）及以上，已安装支持模块 WebUI 的 KernelSU / SukiSU（提供 BusyBox）。
-- **内核能力**：`iptables-legacy`（`mangle` 表、`owner`、`mark`、`TPROXY`）、策略路由（`0: lookup local` 优先）；开启双栈需对应 `ip6tables` 与 IPv6 策略路由。**不依赖 `xt_addrtype` 和 `CONFIG_NF_CONNTRACK_ZONES`**。
+### 可安装的最低版本与运行要求
+- 安装脚本要求 `arm64-v8a`、Android 7.0（API 24）及以上。该门槛仅表示允许安装，已验证的设备另列如下。
+- 管理器需提供 BusyBox。接管流量需要 `iptables` 的 `mangle` 表、`owner`、`mark`、`TPROXY` 和策略路由（`0: lookup local` 优先）。开启双栈还需 `ip6tables` 和 IPv6 策略路由。
 
 ### 当前真机已验证环境
 - Redmi `25102RKBEC` · Android 17 / HyperOS · Linux `6.12.69` · SukiSU Ultra (`ksud 4.1.3`) · SELinux Enforcing
   - 已实测通过：Wi-Fi 双栈 TPROXY 数据 & 设备 DNS、局域网路由器 DNS、纯 5G IPv6 HTTPS & DNS、小米双开多用户（`99910xxx`）、Wi-Fi ↔ 5G 切网恢复、开机自动接管与模拟 `netd` 清规则自动自愈。
 
 ### 已知边界（规划中 / 暂未包含）
-- 暂仅支持 `iptables-legacy`，尚未适配纯 `nftables` 环境；
-- 暂未内置 `Fake-IP`、全量 `GEOIP / GEOSITE` 数据库、`proxy-providers`、`TUN` 模式、热点共享代理及 Android 原生下拉磁贴；
+- CI 的 nft 测试使用 `iptables-nft` 兼容接口。模块仍需 `iptables` 命令，不能直接使用只有 `nft` 命令的环境。
+- 暂未内置 `Fake-IP`、`proxy-providers`、`TUN` 模式、热点共享代理及 Android 原生下拉磁贴。
 - **关于私人 DNS（DoT / DoH3）**：模块不会修改系统私人 DNS 设置或暴力封堵 `853` 端口，若开启私人 DNS 可能绕过本机 53 透明接管，面板会如实展示当前状态；
 - **安全提醒**：运行数据存放在 `/data/adb/concord_root`（目录 `0700`、凭据与配置 `0600`），包含明文订阅与节点密钥。**反馈 Issue 时请务必脱敏，切勿粘贴订阅链接、节点地址或此目录内容。**
 
 ## 许可证与致谢
 
+- 两份地理数据来自 [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)，安装包附带其 [GPL-3.0 许可证](https://github.com/MetaCubeX/meta-rules-dat/blob/1c2632157e3aa3e80c66d0ac74a9bc620a61e18d/LICENSE)（`licenses/meta-rules-dat/LICENSE`）。
 - 本项目遵循 **GNU GPL-3.0-or-later** 开源协议（见根目录 [LICENSE](LICENSE)）；打包产物内同步保留上游 Concord 许可证及完整的第三方依赖声明（`licenses/concord/`），同版 `-source.zip` 附带锁定构建脚本、锁文件与校验过的上游归档。
 - 感谢 [Concord](https://github.com/concord-net/concord) 提供高性能纯 Rust 代理核心，感谢 [KernelSU](https://github.com/tiann/KernelSU) 生态，也感谢 FlClash、Surfing 等优秀社区项目在交互设计与 Android 透明代理实践上的启发。

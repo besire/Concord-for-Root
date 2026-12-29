@@ -1,5 +1,7 @@
 //! HTTPS subscriptions and user-requested site checks. All TLS errors are
 //! translated at the boundary. Host names and URLs can contain private data.
+mod schedule;
+
 use crate::{
     MAX_INPUT,
     http::{self, Response, Socket},
@@ -9,12 +11,15 @@ use anyhow::{Result, anyhow, ensure};
 use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use std::fs;
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use url::{Position, Url};
 
+const DNS_FAILED: &str = "订阅域名解析失败，请检查地址拼写或更换 DNS";
+const CONNECT_FAILED: &str = "订阅连接失败或超时，请切换网络或更换代理节点后重试";
+const CERT_FAILED: &str = "订阅证书验证失败，请检查系统时间，时间正确时请联系订阅提供方";
 const FAILED: &str = "下载失败，请检查网络或导入本地文件";
 const BAD_URL: &str = "请输入有效的 HTTPS 订阅地址";
 const TOO_BIG: &str = "下载不完整或超过 2 MiB";
@@ -86,7 +91,7 @@ pub fn trust() -> Result<Arc<ClientConfig>> {
             add_directory(&mut roots, Path::new(dir));
         }
     }
-    ensure!(!roots.is_empty(), FAILED);
+    ensure!(!roots.is_empty(), CERT_FAILED);
     Ok(Arc::new(
         ClientConfig::builder()
             .with_root_certificates(roots)
@@ -101,7 +106,12 @@ fn hostname(url: &Url) -> Result<&str> {
         .trim_matches(['[', ']']))
 }
 
-pub fn get(socket: Socket, url: &Url, agent: &str, tls: Arc<ClientConfig>) -> Result<Response> {
+pub fn get(
+    socket: Socket,
+    url: &Url,
+    agent: &str,
+    tls: Arc<ClientConfig>,
+) -> Result<Response<'static>> {
     let server_name = ServerName::try_from(hostname(url)?.to_owned())?;
     let connection = ClientConnection::new(tls, server_name)?;
     let host = &url[Position::BeforeHost..Position::AfterPort];
@@ -111,7 +121,7 @@ pub fn get(socket: Socket, url: &Url, agent: &str, tls: Arc<ClientConfig>) -> Re
         "GET",
         host,
         path,
-        &[("User-Agent", agent)],
+        &[("Connection", "close"), ("User-Agent", agent)],
         &[],
     )
 }
@@ -151,7 +161,7 @@ fn parse(link: &str, base: Option<&Url>) -> Result<Url> {
 pub fn fetch(link: &str, agent: &str) -> Result<(Vec<u8>, String)> {
     let url = parse(link, None)?;
     let until = Instant::now() + Duration::from_secs(20);
-    download(url, agent, until, trust().map_err(|_| anyhow!(FAILED))?)
+    download(url, agent, until, trust()?)
 }
 
 fn download(
@@ -171,7 +181,7 @@ pub(crate) fn via_current(
 ) -> Result<(Vec<u8>, String)> {
     let url = parse(link, None)?;
     let until = Instant::now() + Duration::from_secs(20);
-    let roots = trust().map_err(|_| anyhow!(FAILED))?;
+    let roots = trust()?;
     download_using(url, agent, until, roots, |host, port, end| {
         ctl.subscription_socket(pid, host, port, end)
     })
@@ -194,7 +204,23 @@ fn download_using(
             let socket = connect(hostname(&url)?, url.port().unwrap_or(443), until)?;
             get(socket, &url, agent, tls.clone())
         };
-        let response = exchange().map_err(|_| anyhow!(FAILED))?;
+        let response = exchange().map_err(|error| {
+            if let Some(e) = error.downcast_ref::<io::Error>() {
+                if e.kind() == io::ErrorKind::NotFound {
+                    return anyhow!(DNS_FAILED);
+                }
+                if matches!(
+                    e.get_ref().and_then(|e| e.downcast_ref::<rustls::Error>()),
+                    Some(
+                        rustls::Error::InvalidCertificate(_)
+                            | rustls::Error::NoCertificatesPresented
+                    )
+                ) {
+                    return anyhow!(CERT_FAILED);
+                }
+            }
+            anyhow!(CONNECT_FAILED)
+        })?;
         if matches!(response.status, 301 | 302 | 303 | 307 | 308)
             && let Some(to) = &response.location
             && !to.is_empty()
@@ -209,7 +235,10 @@ fn download_using(
             .body
             .take((MAX_INPUT + 1) as u64)
             .read_to_end(&mut data)
-            .map_err(|_| anyhow!(TOO_BIG))?;
+            .map_err(|e| match e.kind() {
+                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => anyhow!(CONNECT_FAILED),
+                _ => anyhow!(TOO_BIG),
+            })?;
         ensure!(data.len() <= MAX_INPUT, TOO_BIG);
         return Ok((data, response.quota));
     }

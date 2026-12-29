@@ -3,6 +3,7 @@
 import gzip
 import ssl
 import subprocess
+import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
@@ -16,14 +17,16 @@ from ctl_fixture import (
     file_snapshot,
     offline,
 )
-from smoke import nodes
+from smoke import ROOT, nodes
 
 TOKEN = "test-only-query-value"
 DOWNLOAD = "下载失败，请检查网络或导入本地文件"
+CONNECT_FAILED = "订阅连接失败或超时，请切换网络或更换代理节点后重试"
+CERT_FAILED = "订阅证书验证失败，请检查系统时间，时间正确时请联系订阅提供方"
 QUOTA = "upload=12; Download=34; total=567; expire=1999888777; upload=-5; total=9007199254740992"
 
 
-def certificates(directory):
+def certificates(directory, names="IP:127.0.0.1"):
     # Generated in the fixture, never installed in the OS or shared with the
     # browser. The child process must reject this leaf until given its CA.
     def openssl(*args):
@@ -35,51 +38,38 @@ def certificates(directory):
             timeout=10,
         )
 
-    options = ["-new", "-newkey", "rsa:2048", "-nodes"]
-    openssl(
-        "req",
-        *options,
-        "-x509",
-        "-days",
-        "1",
-        "-subj",
-        "/CN=Test root",
-        "-keyout",
-        "ca.key",
-        "-out",
-        "ca.pem",
+    # WSL can move the clock back between issuing a certificate and using it.
+    start = time.strftime("%y%m%d%H%M%SZ", time.gmtime(time.time() - 60))
+    (directory / "index.txt").touch()
+    (directory / "ca.cnf").write_text(
+        f"""[ca]
+default_ca = test
+[test]
+database = index.txt
+serial = serial
+private_key = ca.key
+certificate = ca.pem
+new_certs_dir = .
+default_md = sha256
+default_startdate = {start}
+default_days = 1
+policy = subject
+[subject]
+commonName = supplied
+[root]
+basicConstraints = critical,CA:TRUE
+[server]
+subjectAltName = {names}
+basicConstraints = CA:FALSE
+extendedKeyUsage = serverAuth
+"""
     )
-    openssl(
-        "req",
-        *options,
-        "-subj",
-        "/CN=localhost",
-        "-keyout",
-        "leaf.key",
-        "-out",
-        "leaf.csr",
-    )
-    (directory / "extensions").write_text(
-        "subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n"
-    )
-    openssl(
-        "x509",
-        "-req",
-        "-in",
-        "leaf.csr",
-        "-days",
-        "1",
-        "-CA",
-        "ca.pem",
-        "-CAkey",
-        "ca.key",
-        "-set_serial",
-        "1",
-        "-extfile",
-        "extensions",
-        "-out",
-        "leaf.pem",
-    )
+    request = ["req", "-new", "-newkey", "rsa:2048", "-nodes"]
+    sign = ["ca", "-config", "ca.cnf", "-batch", "-rand_serial", "-notext"]
+    openssl(*request, "-subj", "/CN=Test root", "-keyout", "ca.key", "-out", "ca.csr")
+    openssl(*sign, "-selfsign", "-extensions", "root", "-in", "ca.csr", "-out", "ca.pem")
+    openssl(*request, "-subj", "/CN=localhost", "-keyout", "leaf.key", "-out", "leaf.csr")
+    openssl(*sign, "-extensions", "server", "-in", "leaf.csr", "-out", "leaf.pem")
 
 
 class Subscription(BaseHTTPRequestHandler):
@@ -147,7 +137,10 @@ def transport(ctl, server, base):
     def fetch(path, error=None):
         return ctl("fetch", base + path + "?key=" + TOKEN, error=error)
 
-    fetch("/untrusted", DOWNLOAD)
+    ctl("fetch", "https://private-sub.invalid/" + TOKEN,
+        error="订阅域名解析失败，请检查地址拼写或更换 DNS")
+    ctl("fetch", "https://127.0.0.1:1/" + TOKEN, error=CONNECT_FAILED)
+    fetch("/untrusted", CERT_FAILED)
     assert not server.requests
     trust(ctl)
     for path in ("/downgrade", "/userinfo", "/hop/5"):
@@ -175,7 +168,7 @@ def transport(ctl, server, base):
     assert len(fetch("/limit")["profiles"]) == 2
     assert all(ua == "Clash.Meta" for _, ua in server.requests)
     print(
-        "PASS untrusted TLS, redirects 4/5, downgrade, user info, HTTP errors and inflated size"
+        "PASS DNS and connection failures, untrusted TLS, redirects 4/5, downgrade, user info, HTTP errors and inflated size"
     )
 
 
@@ -256,8 +249,54 @@ def lifecycle(ctl, server, base):
     )
 
 
+def provider_groups(ctl, server, base):
+    trust(ctl)
+    ctl("access", LOOPBACK)
+    server.profile = b"""proxies:
+  - {name: US, type: socks5, server: 192.0.2.1, port: 1080}
+  - {name: USTrial, type: socks5, server: 192.0.2.2, port: 1080}
+  - {name: Excluded, type: http, server: 192.0.2.3, port: 8080}
+  - {name: Unbundled, type: easytier}
+"""
+    profile = (ROOT / "controller/src/config/fixtures/providers.yaml").read_text()
+    ctl("import", profile.replace("https://example.test", base))
+    assert ctl("groups")["groups"]["Main"]["all"] == []
+    ctl("start")
+    assert ctl("reload")["running"]
+    groups = ctl("groups")["groups"]
+    assert groups["Main"]["all"] == ["US", "USTrial"]
+    assert groups["All"]["all"] == ["US"]
+    ctl("stop")
+    print("PASS provider-only import, HTTPS download, type and group filters, live reload")
+
+
+def scheduled(ctl, server, base):
+    trust(ctl)
+    ctl("access", LOOPBACK)
+    key = ctl("add", {"link": base + "/scheduled", "updateHours": 12})["active"]
+    ctl("edit", {"id": key, "name": "Scheduled", "viaCurrent": True})
+    index = ctl.read("profiles.json")
+    index["Items"][0]["Updated"] -= 12 * 3600
+    ctl.write("profiles.json", index)
+    server.profile = nodes.replace("name: B", "name: Fresh").encode()
+    assert len(server.requests) == 1
+    ctl("start")
+    for _ in range(100):
+        events = ctl("history")["events"]
+        if events[-1]["action"] == "sync":
+            break
+        time.sleep(0.05)
+    assert events[-1]["action"] == "sync" and events[-1]["ok"], events
+    status = ctl("status")
+    assert status["group"]["all"] == ["A", "Fresh"]
+    assert status["profiles"][0]["updateHours"] == 12
+    assert len(server.requests) == 2
+    ctl("stop")
+    print("PASS supervisor syncs an overdue subscription through the running proxy")
+
+
 def main():
-    for case in (transport, lifecycle):
+    for case in (transport, lifecycle, provider_groups, scheduled):
         with controller() as ctl, endpoint(ctl) as (server, base):
             case(ctl, server, base)
 

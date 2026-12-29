@@ -1,4 +1,5 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::net::IpAddr;
 
 use anyhow::{Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
@@ -11,24 +12,11 @@ use super::filters::{Bypass, FILTER_FIELDS};
 use super::{NetRun, is_false};
 
 pub const ACCESS_FILE: &str = "access.json";
-pub const ERR_IDENTITY: &str = "应用身份已变化，请刷新列表再试";
-
-#[derive(Debug)]
-pub struct IdentityChanged;
-
-impl std::fmt::Display for IdentityChanged {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(ERR_IDENTITY)
-    }
-}
-
-impl std::error::Error for IdentityChanged {}
 
 const DEFAULT_TPROXY: u16 = 17892;
 const DEFAULT_DNS: u16 = 11053;
 
-/// Only package names are preferences. A saved name never authorizes a UID
-/// until Android has confirmed that mapping is unique for that user.
+/// Preferences store package names. Android resolves them per user.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AccessPlan {
@@ -38,7 +26,11 @@ pub struct AccessPlan {
     #[serde(default, skip_serializing_if = "is_false")]
     pub ipv6: bool,
     #[serde(default, skip_serializing_if = "is_false")]
+    pub tether: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
     pub protect: bool,
+    #[serde(default, rename = "wifiPause", skip_serializing_if = "Vec::is_empty")]
+    pub wifi_pause: Vec<String>,
     #[serde(default)]
     pub enabled: bool,
     pub mode: String,
@@ -54,6 +46,12 @@ pub struct Identity {
     pub uid: u32,
 }
 
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Tether {
+    pub interfaces: Vec<String>,
+    pub local: Vec<IpAddr>,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Target {
@@ -63,7 +61,14 @@ pub struct Target {
     pub proxy_port: u16,
     #[serde(skip_serializing_if = "is_zero")]
     pub resolver_port: u16,
+    /// Nonempty for whole-user ranges. In that case apps are exceptions.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub users: Vec<u32>,
     pub apps: Vec<Identity>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tether: Option<Tether>,
     #[serde(skip_serializing_if = "is_false")]
     pub ipv6: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -132,54 +137,70 @@ impl Target {
         }
     }
 
+    pub fn is_empty(&self) -> bool {
+        // Keep an empty _U when a saved allow list has no installed apps.
+        // A later inspection can then restore reinstalled packages in place.
+        self.users.is_empty()
+            && self.apps.is_empty()
+            && self.missing.is_empty()
+            && self.tether.is_none()
+            && self.dns.is_empty()
+    }
+
     pub fn valid(&self) -> bool {
         let (proxy, dns) = (self.proxy_port(), self.resolver_port());
         proxy >= 1024
             && dns >= 1024
             && proxy != dns
             && matches!(self.dns.as_str(), "" | "device")
-            && (valid_apps(&self.apps) || self.apps.is_empty() && self.dns == "device")
+            && !self.is_empty()
+            && self.users.iter().all(|&u| u <= (u32::MAX - 19999) / 100000)
+            && self
+                .tether
+                .iter()
+                .flat_map(|t| &t.interfaces)
+                .all(|name| valid_interface(name))
+            && (self.apps.is_empty() || valid_apps(&self.apps))
             && self.filter.check().is_ok()
     }
 
     pub fn same_listeners(&self, other: &Self) -> bool {
         self.dns == other.dns
             && self.ipv6 == other.ipv6
+            && self.tether.is_some() == other.tether.is_some()
             && self.filter == other.filter
             && self.proxy_port() == other.proxy_port()
             && self.resolver_port() == other.resolver_port()
     }
 
     pub fn equal(&self, other: &Self) -> bool {
-        self.same_listeners(other) && self.apps == other.apps
+        self.same_listeners(other)
+            && self.users == other.users
+            && self.apps == other.apps
+            && self.missing == other.missing
+            && self.tether == other.tether
     }
 
     pub fn check(&self, run: &NetRun<'_>) -> Result<()> {
+        if !self.users.is_empty() || self.apps.is_empty() {
+            return Ok(());
+        }
+        let records = app_index(run, self.apps.iter().map(|app| app.uid / 100000), false)?;
         ensure!(
-            current_apps(&self.apps, run)?.count() == self.apps.len(),
-            IdentityChanged
+            self.apps
+                .iter()
+                .all(|app| records.get(&app.package).is_some_and(|a| a.uid == app.uid)),
+            "应用身份已变化，请刷新列表再试"
         );
         Ok(())
     }
 }
 
-pub(super) fn current_apps<'a>(
-    apps: &'a [Identity],
-    run: &NetRun<'_>,
-) -> Result<impl Iterator<Item = &'a Identity>> {
-    let records = app_index(run)?;
-    Ok(apps.iter().filter(move |app| {
-        records
-            .get(&app.package)
-            .is_some_and(|a| a.uid == app.uid && !a.shared)
-    }))
-}
-
 fn access_field(name: &str, value: &Value) -> bool {
     match name {
         "network" | "mode" | "dns" => value.is_string(),
-        "enabled" | "protect" | "ipv6" => value.is_boolean(),
-        "allow" | "deny" => value
+        "enabled" | "protect" | "ipv6" | "tether" => value.is_boolean(),
+        "allow" | "deny" | "wifiPause" => value
             .as_array()
             .is_some_and(|items| items.iter().all(|item| item.is_string() || item.is_null())),
         "filter" => value.is_object(),
@@ -190,7 +211,17 @@ fn access_field(name: &str, value: &Value) -> bool {
 pub fn parse_access(data: &[u8]) -> Result<AccessPlan> {
     const ERROR: &str = "应用访问控制设置不完整";
     const FIELDS: &[&str] = &[
-        "filter", "network", "ipv6", "protect", "enabled", "mode", "allow", "deny", "dns",
+        "filter",
+        "network",
+        "ipv6",
+        "tether",
+        "protect",
+        "enabled",
+        "mode",
+        "allow",
+        "deny",
+        "dns",
+        "wifiPause",
     ];
     // The access command has a strict schema, while an older capture journal
     // tolerates unrecognized fields inside its snapshot of the same filter.
@@ -222,6 +253,10 @@ pub fn parse_access(data: &[u8]) -> Result<AccessPlan> {
     );
     plan.filter.check()?;
     if plan.protect {
+        ensure!(
+            plan.wifi_pause.is_empty(),
+            "异常阻断与 Wi-Fi 自动暂停不能同时启用"
+        );
         ensure!(
             plan.network == "apps"
                 && plan.enabled
@@ -279,9 +314,11 @@ struct AppRecord {
     system: bool,
 }
 
-fn android_users(run: &NetRun<'_>) -> Vec<u32> {
+fn android_users(run: &NetRun<'_>) -> Result<Vec<u32>> {
     let mut ids = vec![0];
-    for line in run("cmd", &["user", "list"]).unwrap_or_default().lines() {
+    let users = run("cmd", &["user", "list"])
+        .map_err(|_| anyhow!("无法读取已安装应用，请检查模块权限后刷新"))?;
+    for line in users.lines() {
         if let Some(id) = line
             .split_once("UserInfo{")
             .and_then(|(_, v)| v.split(':').next()?.parse().ok())
@@ -291,14 +328,18 @@ fn android_users(run: &NetRun<'_>) -> Vec<u32> {
     }
     ids.sort_unstable();
     ids.dedup();
-    ids
+    Ok(ids)
 }
 
-fn app_index(run: &NetRun<'_>) -> Result<BTreeMap<String, AppRecord>> {
+fn app_index(
+    run: &NetRun<'_>,
+    ids: impl Iterator<Item = u32>,
+    skip_locked: bool,
+) -> Result<BTreeMap<String, AppRecord>> {
     let mut users = HashMap::new();
     let mut records = BTreeMap::new();
-    for user in android_users(run) {
-        let packages = run(
+    for user in ids.collect::<BTreeSet<_>>() {
+        let Ok(packages) = run(
             "cmd",
             &[
                 "package",
@@ -308,8 +349,13 @@ fn app_index(run: &NetRun<'_>) -> Result<BTreeMap<String, AppRecord>> {
                 "--user",
                 &user.to_string(),
             ],
-        )
-        .map_err(|_| anyhow!("无法读取已安装应用，请检查模块权限后刷新"))?;
+        ) else {
+            ensure!(
+                skip_locked && user != 0,
+                "无法读取已安装应用，请检查模块权限后刷新"
+            );
+            continue;
+        };
         for line in packages.lines() {
             let mut fields = line.split_whitespace();
             let Some(name) = fields.next().and_then(|s| s.strip_prefix("package:")) else {
@@ -347,9 +393,10 @@ fn app_index(run: &NetRun<'_>) -> Result<BTreeMap<String, AppRecord>> {
 }
 
 pub fn list_apps(run: &NetRun<'_>) -> Result<Value> {
-    let records = app_index(run)?;
+    let ids = android_users(run)?;
+    let records = app_index(run, ids.iter().copied(), true)?;
     let mut normal = HashSet::new();
-    for user in android_users(run) {
+    for user in ids {
         let third_party = run(
             "cmd",
             &[
@@ -378,42 +425,85 @@ pub fn list_apps(run: &NetRun<'_>) -> Result<Value> {
     Ok(json!({"apps": apps}))
 }
 
+fn valid_interface(name: &str) -> bool {
+    !name.is_empty()
+        && name != "lo"
+        && name.len() < libc::IFNAMSIZ
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+}
+
+// netd's modifyTetheredNetwork installs this rule for both address families.
+pub fn tether_state(run: &NetRun<'_>) -> Result<Tether> {
+    let rules = run("ip", &["-4", "rule", "show"])?;
+    let mut interfaces = Vec::new();
+    for line in rules.lines() {
+        if let ["21000:", "from", "all", "iif", name, "lookup", _] =
+            line.split_whitespace().collect::<Vec<_>>().as_slice()
+            && valid_interface(name)
+        {
+            interfaces.push((*name).to_owned());
+        }
+    }
+    interfaces.sort_unstable();
+    interfaces.dedup();
+    // Android GKI does not include xt_addrtype. Exempt the phone's own
+    // addresses, including public IPv6, before passing clients to TPROXY.
+    let local = run("ip", &["-o", "addr", "show"])?
+        .lines()
+        .filter_map(|line| {
+            line.split_whitespace()
+                .nth(3)?
+                .split('/')
+                .next()?
+                .parse()
+                .ok()
+        })
+        .collect();
+    Ok(Tether { interfaces, local })
+}
+
 impl AccessPlan {
     pub fn resolve(&self, run: &NetRun<'_>, tproxy: u16, dns: u16) -> Result<Target> {
         if self.network == "loopback" {
             return Ok(Target::default());
         }
-        let records = app_index(run)?;
-        ensure!(!records.is_empty(), "尚未取得本机应用，请解锁后重试");
-        let include = self.mode == "include";
+        let mut users = android_users(run)?;
+        let include = self.enabled && self.mode == "include";
         let selected = if include { &self.allow } else { &self.deny };
-        let mut approved = HashSet::new();
-        if self.enabled {
+        let mut apps = Vec::new();
+        let mut missing = Vec::new();
+        if self.enabled && !selected.is_empty() {
+            let ids = selected
+                .iter()
+                .filter_map(|key| user_package(key).map(|(id, _)| id));
+            let records = app_index(run, ids, false)?;
             for name in selected {
-                ensure!(
-                    records.get(name).is_some_and(|rec| !rec.shared),
-                    "名单中有已卸载或共享 UID 的应用，请到访问控制检查"
-                );
-                approved.insert(name.as_str());
+                if let Some(a) = records.get(name) {
+                    apps.push(Identity {
+                        package: a.package.clone(),
+                        uid: a.uid,
+                    });
+                } else if include {
+                    missing.push(name.clone());
+                }
             }
+            apps.sort_by_key(|a| a.uid);
+            apps.dedup_by_key(|a| a.uid);
         }
-        let mut apps: Vec<Identity> = records
-            .into_values()
-            .filter(|a| {
-                !a.shared && (!self.enabled || approved.contains(a.package.as_str()) == include)
-            })
-            .map(|a| Identity {
-                package: a.package,
-                uid: a.uid,
-            })
-            .collect();
-        if apps.is_empty() && self.dns != "device" {
+        if include {
+            users.clear();
+        }
+        if include && selected.is_empty() && self.dns != "device" && !self.tether {
             return Ok(Target::default());
         }
-        apps.sort_unstable_by_key(|a| a.uid);
         Ok(Target {
             filter: self.filter.clone(),
+            users,
             apps,
+            missing,
+            tether: self.tether.then(|| tether_state(run)).transpose()?,
             ipv6: self.ipv6,
             dns: if self.dns == "device" {
                 self.dns.clone()

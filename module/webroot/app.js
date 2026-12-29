@@ -79,7 +79,9 @@ function planKey(plan) {
   return JSON.stringify([
     plan.network,
     !!plan.ipv6,
+    !!plan.tether,
     !!plan.protect,
+    plan.wifiPause || [],
     plan.enabled,
     plan.mode,
     [...plan.allow].sort(),
@@ -90,9 +92,19 @@ function planKey(plan) {
       .sort(([a], [b]) => a.localeCompare(b)),
   ]);
 }
+function dohChanges() {
+  if (page !== "network" || draft.dns !== "device" || draft.network !== "apps") return;
+  const changes = {};
+  for (const key of ["dohDomestic", "dohForeign"]) {
+    const urls = $(key).value.split("\n").map((s) => s.trim()).filter(Boolean);
+    if (JSON.stringify(urls) !== JSON.stringify(manager.options()[key]))
+      changes[key] = urls;
+  }
+  if (Object.keys(changes).length) return changes;
+}
 function dirty() {
   if (page === "metadata" && transfer?.view === generation) return false;
-  return manager.dirty() || (isEdit() && draft && planKey(draft) !== baseline);
+  return manager.dirty() || !!dohChanges() || (isEdit() && draft && planKey(draft) !== baseline);
 }
 const make = (tag, cls, text) => {
   const el = document.createElement(tag);
@@ -443,14 +455,19 @@ document.addEventListener("keydown", (e) => {
     navigate(origin);
   }
 });
+function captureLabel(c) {
+  if (c.users)
+    return c.excluded ? "接管应用段，排除 " + c.excluded + " 个 UID" : "接管全部应用";
+  return "接管 " + c.count + " 个 UID";
+}
 function brief(p) {
-  if (!p.enabled) return "所有可选应用";
+  if (!p.enabled) return "全部应用";
   if (p.mode === "include")
     return p.allow.length
-      ? "仅代理 " + p.allow.length + " 个应用"
+      ? "仅代理 " + p.allow.length + " 个所选应用的 UID"
       : "白名单为空 · 不代理应用";
   return p.deny.length
-    ? "排除 " + p.deny.length + " 个应用"
+    ? "排除 " + p.deny.length + " 个所选应用的 UID"
     : "黑名单为空 · 全部代理";
 }
 function editHeader() {
@@ -471,12 +488,19 @@ function familiesOf(p) {
   return p.ipv6 ? "IPv4 + IPv6" : "IPv4";
 }
 function protectionSetup(plan) {
+  if (plan.wifiPause?.length) return "wifi";
   if (!plan.enabled || plan.mode !== "include" || !plan.allow.length)
     return "apps";
   if (manager.totalFilter(plan)) return "filters";
   return "";
 }
 function explainProtection(target) {
+  if (target === "wifi")
+    return sheet("请先清空 Wi-Fi 名单", [
+      "自动暂停会允许应用直连，不能与异常阻断同时启用。",
+      ["编辑名单", () => $("wifiPause").focus()],
+      ["取消"],
+    ]);
   if (target === "apps") {
     return sheet("请先设置白名单", [
       "异常阻断只保护白名单中的应用。请至少选择一个应用并保存，再回来开启。",
@@ -502,8 +526,18 @@ function paintNetwork() {
   const local = draft.network === "loopback";
   for (const b of $all("[data-network]"))
     press(b, draft.network === b.dataset.network);
+  $("wifiForm").hidden = local;
+  $("wifiPause").disabled = $("addWifi").disabled = !!draft.protect || busy || loading;
+  $("wifiConflict").hidden = !draft.protect;
   $("dnsForm").hidden = $("ipv6Form").hidden = local;
   $("useIPv6").setAttribute("aria-checked", String(!!draft.ipv6));
+  $("tether").setAttribute("aria-checked", String(!!draft.tether));
+  txt(
+    "tetherNote",
+    "代理热点、USB 和蓝牙共享设备。访问本机和私网直连，明文 53 仅随设备 DNS 接管。异常阻断不覆盖共享设备。" +
+      (draft.ipv6 ? "" : "客户端 IPv6 数据直连。") +
+      "启用时关闭共享加速，停止后恢复。更改后请重开热点。",
+  );
   $("protect").setAttribute("aria-checked", String(!!draft.protect));
   $("protect").disabled = local || busy;
   $("protectDetails").hidden = !draft.protect;
@@ -512,10 +546,11 @@ function paintNetwork() {
     local
       ? "切换到透明代理后可用。"
       : draft.protect
-        ? "保护白名单内 " + draft.allow.length + " 个应用，故障时阻止绕过核心。"
+        ? "按白名单应用的 UID 阻断，故障时防止绕过核心。"
         : {
             apps: "防止应用在代理中断后直接联网。点此设置白名单。",
             filters: "请先关闭网络过滤中的直连例外。",
+            wifi: "请先清空 Wi-Fi 自动暂停名单。",
           }[protectionSetup(draft)] ||
           "核心退出后默认恢复直连。开启后阻止白名单应用绕过核心。",
   );
@@ -536,10 +571,51 @@ function paintNetwork() {
             : " TCP 和 UDP。回环、常见局域网和系统服务保留原路径。"),
   );
 }
+async function loadWifi() {
+  $("wifiPause").value = "";
+  if (!state.wifiConfigured) return;
+  const id = generation;
+  loading = true;
+  try {
+    const { names } = await command("wifi-list");
+    if (id !== generation) return;
+    draft.wifiPause = names;
+    baseline = planKey({ ...currentPlan(), wifiPause: names });
+    $("wifiPause").value = names.join("\n");
+    loading = false;
+    paintNetwork();
+  } catch (err) {
+    if (id === generation) notice(err.message);
+  }
+}
+$("wifiPause").oninput = () => {
+  draft.wifiPause = $("wifiPause").value.split("\n").filter(Boolean);
+  paintNetwork();
+};
+$("addWifi").onclick = async () => {
+  const id = generation;
+  try {
+    const { name } = await command("wifi-current");
+    if (id !== generation || $("wifiPause").disabled) return;
+    if (!name) return notice("未读到当前 Wi-Fi 名称，请手动填写");
+    const names = draft.wifiPause || [];
+    if (names.includes(name)) return notice("当前 Wi-Fi 已在名单中");
+    $("wifiPause").value = [...names, name].join("\n");
+    $("wifiPause").oninput();
+  } catch (err) {
+    notice(err.message);
+  }
+};
 $("useIPv6").onclick = () => {
   if (busy) return;
   if (draft.ipv6) delete draft.ipv6;
   else draft.ipv6 = true;
+  paintNetwork();
+};
+$("tether").onclick = () => {
+  if (busy) return;
+  if (draft.tether) delete draft.tether;
+  else draft.tether = true;
   paintNetwork();
 };
 $("protect").onclick = () => {
@@ -566,6 +642,7 @@ for (const b of $all("[data-network]"))
     draft.network = b.dataset.network;
     paintNetwork();
   };
+for (const key of ["dohDomestic", "dohForeign"]) $(key).oninput = editHeader;
 $("dns").oninput = () => {
   draft.dns = $("dns").value;
   paintNetwork();
@@ -596,7 +673,7 @@ function paintApps() {
     draft.network === "loopback"
       ? "当前仅本机代理。可先保存名单，再到网络中切换为透明代理。"
       : on
-        ? "含双开和工作资料。共享 UID 不参与接管。"
+        ? "含双开和工作资料。勾选共享 UID 的应用，会同时影响使用该 UID 的所有应用。"
         : "启用后可以用黑名单排除应用，或用白名单指定代理范围。",
   );
   editHeader();
@@ -632,7 +709,7 @@ function paintApps() {
           rows.length +
           " 个",
   );
-  const candidates = rows.filter((a) => !a.shared && !a.missing);
+  const candidates = rows.filter((a) => !a.missing);
   const all = () =>
     candidates.length > 0 && candidates.every((a) => selected.has(a.package));
   txt("allApps", all() ? "取消全选" : "全选");
@@ -691,8 +768,8 @@ function paintApps() {
         "",
         a.missing
           ? "已卸载 · 点此移除"
-          : a.shared && checked
-            ? "共享 UID · 点此移除"
+          : a.shared
+            ? "共享 UID " + a.uid + " · 同 UID 应用一并生效"
             : a.label === a.package
               ? "UID " + a.uid
               : a.package,
@@ -700,27 +777,21 @@ function paintApps() {
     );
     b.append(appIcon(a), desc);
     press(b, checked);
-    if (a.shared && !checked) {
-      b.disabled = true;
-      b.append(make("span", "shared", "共享 UID"));
-    } else {
-      const check = make("span", "mark");
-      check.append(icon("check"));
-      b.append(check);
-      b.onclick = () => {
-        if (busy || loading) return;
-        if (selected.has(a.package)) selected.delete(a.package);
-        else selected.add(a.package);
-        draft.enabled = true;
-        draft[listKey()] = [...selected].sort();
-        if (!on || filter === "selected" || a.missing || a.shared)
-          return paintApps();
-        press(b, selected.has(a.package));
-        txt("selectedFilter", "已选 " + selected.size);
-        txt("allApps", all() ? "取消全选" : "全选");
-        editHeader();
-      };
-    }
+    const check = make("span", "mark");
+    check.append(icon("check"));
+    b.append(check);
+    b.onclick = () => {
+      if (busy || loading) return;
+      if (selected.has(a.package)) selected.delete(a.package);
+      else selected.add(a.package);
+      draft.enabled = true;
+      draft[listKey()] = [...selected].sort();
+      if (!on || filter === "selected" || a.missing) return paintApps();
+      press(b, selected.has(a.package));
+      txt("selectedFilter", "已选 " + selected.size);
+      txt("allApps", all() ? "取消全选" : "全选");
+      editHeader();
+    };
     frag.append(b);
   }
   list.append(frag);
@@ -797,7 +868,12 @@ function saveEdit(next) {
       ["放弃更改并查看仪表盘", () => show("overview"), false, true],
     ]);
   const apply = async () => {
-    if (await update("access", JSON.stringify(draft))) {
+    const doh = dohChanges();
+    if (doh) {
+      if (!(await update("preferences", JSON.stringify(doh)))) return;
+      if (state.capture?.dns && !(await update("reload"))) return;
+    }
+    if (planKey(draft) === baseline || await update("access", JSON.stringify(draft))) {
       draft = copyOfPlan();
       baseline = planKey(draft);
       editHeader();
@@ -946,7 +1022,9 @@ function paintGroups() {
   txt(
     "groupNote",
     !names.length
-      ? "没有匹配的节点"
+      ? offline && !g.all.length
+        ? "启动服务后由核心加载节点"
+        : "没有匹配的节点"
       : groupStatus(g, diverted) + " · " + names.length + " 项",
   );
   const timed = (n) =>
@@ -1045,6 +1123,8 @@ async function loadGroups() {
     if (state.running === !!data.revision)
       throw new Error("服务状态已变化，请重新读取");
     catalog = data;
+    for (const [name, delay] of Object.entries(data.delays || {}))
+      if (!latencies.has(name)) latencies.set(name, delay);
     const keys = shownGroups();
     if (!keys.includes(groupKey)) {
       const entry =
@@ -1136,6 +1216,11 @@ $("sort").onclick = () =>
 $("proxySetup").onclick = () => (groupError ? refresh() : navigate("config"));
 $("nodeSearch").oninput = paintGroups;
 
+function selectionNote({ group, previous, now }) {
+  if (now == null) return group + " 组已移除，原选 " + previous;
+  return group + " 中的 " + previous + " 已不在，" +
+    (now ? "现用 " + displayName(now) : "由核心自动选择");
+}
 const activeProfile = () => state.profiles?.find((p) => p.id === state.active);
 function paintConfig() {
   const list = $("profiles");
@@ -1177,6 +1262,12 @@ function paintConfig() {
         updating ? "正在更新…" : "更新于 " + stamp,
       ),
     );
+    if (p.updateHours) detail.append(make("small", "", "每 " + p.updateHours + " 小时更新"));
+    if (p.skipped?.length)
+      detail.append(make("small", "", "已跳过 " + p.skipped.join("、")));
+    if (active)
+      for (const change of state.selectionChanges || [])
+        detail.append(make("small", "selectionChange", selectionNote(change)));
     if (p.quota) detail.append(make("small", "quota", manager.quota(p)));
     b.append(mark, detail);
     press(b, active);
@@ -1203,6 +1294,8 @@ function paintConfig() {
     more.disabled = busy;
     more.onclick = () => {
       const actions = [["编辑配置", () => manager.editProfile(p)]];
+      if (p.skipped?.length)
+        actions.push(["已跳过的节点", () => sheet("已跳过的节点", [p.skipped.join("、"), ["关闭"]])]);
       if (active) actions.push(["分流规则", () => navigate("rules")]);
       if (!active) actions.push(["使用这份配置", b.onclick]);
       if (p.remote && !transfer)
@@ -1266,6 +1359,7 @@ $("fetchBtn").onclick = () => {
       name: $("newName").value.trim(),
       link,
       agent: $("newAgent").value.trim(),
+      updateHours: Number($("newHours").value),
       viaCurrent:
         $("newVia").getAttribute("aria-checked") === "true" || undefined,
     }),
@@ -1401,6 +1495,9 @@ $("flowSearch").oninput = paintFlows;
 function serviceInfo() {
   const s = state,
     live = !!s.running,
+    routeFault = live && !s.paused && s.routeEvent?.ok === false
+      ? "网络变更后转发规则自愈失败，请在服务管理中重建转发规则。"
+      : "",
     blocked = !!s.protection?.blocked,
     recovering = !!s.recovering,
     pending = recovering || blocked || !!s.unavailable,
@@ -1417,7 +1514,8 @@ function serviceInfo() {
   if (s.unavailable) status = "状态未知";
   else if (recovering) status = "恢复中";
   else if (blocked) status = "阻断中";
-  else if (s.networkFault) status = "需要检查";
+  else if (s.networkFault || routeFault) status = "需要检查";
+  else if (live && s.wifiPaused) status = "因 Wi-Fi 名称已暂停";
   else if (live) status = s.paused ? "已暂停接管" : "运行中";
   else if (s.supervised) status = "未就绪";
   else if (s.fault) status = "异常";
@@ -1429,11 +1527,11 @@ function serviceInfo() {
   const details = [
     blocked
       ? s.protection.count +
-        " 个白名单应用无法绕过核心连接公网。停止服务可恢复直连。"
+        " 个白名单 UID 无法绕过核心连接公网。停止服务可恢复直连。"
       : "",
     recovering
       ? "正在尝试恢复服务。手动停止会取消本次重试。"
-      : s.networkFault || s.fault || "",
+      : s.networkFault || routeFault || s.fault || "",
     recovering && manager.ui.refresh === "0" ? "点右上角刷新查看进度。" : "",
     s.unavailable ? "。无法确认服务与阻断状态，请刷新后检查。" : "",
   ].join("");
@@ -1449,6 +1547,7 @@ function serviceInfo() {
     release,
     retry,
     retryLabel,
+    routeFault,
     details,
   };
 }
@@ -1466,14 +1565,14 @@ function paint() {
     { live, blocked, guarded, pending, needsCleanup, stopped } = info,
     p = currentPlan(),
     active = activeProfile();
-  $("hero").classList.toggle("live", live && !s.networkFault && !pending);
+  $("hero").classList.toggle("live", live && !s.networkFault && !info.routeFault && !pending);
   $("hero").classList.toggle("blocked", blocked);
   txt("state", info.status);
   txt("boot", s.enabled && manager.options().resume ? "开机自启" : "自启关闭");
   $("boot").hidden = !!s.unavailable;
   $("guardLive").hidden = !guarded || pending;
   if (guarded)
-    txt("guardLabel", "异常阻断已开启 · " + s.protection.count + " 个应用");
+    txt("guardLabel", "异常阻断已开启 · " + s.protection.count + " 个 UID");
   $("clearBoot").hidden = !s.enabled || !stopped || !manager.options().resume;
   $("homeControls").hidden = !live && !pending;
   document.querySelector("#homeControls .serviceActions").hidden = pending;
@@ -1495,7 +1594,7 @@ function paint() {
   }
   $("stopRecovery").disabled = busy;
   $("toggle").disabled = busy;
-  for (const id of ["dns", "useAccess", "useIPv6"]) $(id).disabled = busy;
+  for (const id of ["dns", "dohDomestic", "dohForeign", "useAccess", "useIPv6", "tether"]) $(id).disabled = busy;
   const adding = transfer?.action === "add" && transfer.view === generation;
   for (const id of [
     "fetchBtn",
@@ -1505,6 +1604,7 @@ function paint() {
     "link",
     "newName",
     "newVia",
+    "newHours",
     "newAgent",
   ])
     $(id).disabled = busy || adding || $(id).dataset.readonly === "true";
@@ -1581,7 +1681,6 @@ function paint() {
   $("repair").disabled = busy;
   txt("profileTitle", s.configured ? active?.name || "原有配置" : "尚未添加");
   const local = p.network === "loopback";
-  const count = s.capture?.count;
   const summary = local ? "仅本机代理" : brief(p) + " · " + familiesOf(p);
   txt("currentApp", s.paused ? "已暂停 · " + summary : summary);
   txt(
@@ -1607,10 +1706,8 @@ function paint() {
       : local
         ? "仅使用本机混合端口的应用会经过核心。"
         : live
-          ? count
-            ? "已接管 " +
-              count +
-              " 个应用 · " +
+          ? s.capture?.users || s.capture?.count
+            ? "已" + captureLabel(s.capture) + " · " +
               (guarded
                 ? "系统代查 DNS 和核心的直连规则仍可用。"
                 : s.capture.ipv6
@@ -1619,12 +1716,14 @@ function paint() {
             : "当前没有应用进入透明代理。"
           : "启动后按所选范围代理应用的 " + familiesOf(p) + " 流量。",
   );
+  if (s.capture?.missing?.length)
+    $("hint").textContent += "白名单已跳过未安装的应用 " + s.capture.missing.join("、") + "。";
   $("hint").hidden = !$("hint").textContent;
   txt(
     "error",
     pending && (page === "overview" || page === "service")
       ? ""
-      : s.networkFault || s.fault || "",
+      : s.networkFault || info.routeFault || s.fault || "",
   );
   $("error").hidden = !$("error").textContent;
   $("proxyNav").hidden = !s.configured || !canPick;
@@ -1834,6 +1933,7 @@ function show(id) {
   stopSampling();
   clearTimeout(toast);
   $("notice").hidden = true;
+  if (from === "network") $("wifiPause").value = "";
   if (from === "flows") {
     flows = [];
     flowCount = 0;
@@ -1843,6 +1943,7 @@ function show(id) {
   if (from === "add") {
     $("newName").value = $("link").value = $("pasteContent").value = "";
     $("local").value = "";
+    $("newHours").value = "0";
     $("newVia").setAttribute("aria-checked", "false");
   }
   if (from === "apps") {
@@ -1874,6 +1975,7 @@ function show(id) {
       appError = "";
       loadApps();
     } else if (id === "network") {
+      loadWifi();
       $("dns").value = draft.dns;
       paintNetwork();
     }
@@ -1981,6 +2083,9 @@ async function downloadProfile(action, data, id) {
         : changed?.nodes;
     message = changed ? "已更新 · " + count + " 个节点" : "订阅已更新";
   } else message = action === "add" ? "已添加并使用配置" : "配置已更新";
+  if (changed?.id === next.active && next.selectionChanges)
+    message += "，" + next.selectionChanges.map(selectionNote).join("；");
+  if (changed?.skipped?.length) message += "，已跳过 " + changed.skipped.join("、");
   if (action === "add" || id === next.active) {
     latencies.clear();
     catalog = null;
@@ -2034,6 +2139,8 @@ async function update(action, data) {
   let message = "",
     success = false;
   try {
+    if (action === "access" && state.wifiConfigured && page !== "network")
+      data = JSON.stringify({ ...draft, wifiPause: (await command("wifi-list")).names });
     const next = await command(action, data);
     if (read && (ticket !== statusId || id !== generation)) return false;
     // An external service transition invalidates a previous success toast
@@ -2058,6 +2165,7 @@ async function update(action, data) {
         "rollback",
         "sample",
         "remove",
+        "restore-settings",
         "restart",
       ].includes(action)
     ) {
@@ -2088,6 +2196,8 @@ async function update(action, data) {
       choose: state.running ? "已切换选择" : "已保存，启动时生效",
       unfix: "已恢复自动选择",
     }[action];
+    if (action === "add" && activeProfile()?.skipped?.length)
+      message += "，已跳过 " + activeProfile().skipped.join("、");
     if (page === "overview") rates();
   } catch (err) {
     if (read && (ticket !== statusId || id !== generation)) return false;

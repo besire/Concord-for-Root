@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from ctl_fixture import LOOPBACK
 from isolate_fixture import in_chroot
 from module_test import prepare, packaged_module
-from subscription_cli_test import DOWNLOAD, TOKEN, endpoint
+from subscription_cli_test import CERT_FAILED, TOKEN, endpoint
 
 
 def check(d):
@@ -35,7 +35,7 @@ def check(d):
                 assert not (home / "profiles.json").exists()
                 assert not (home / "secret").exists()
                 assert msg == {
-                    "error": "订阅服务器返回 403" if accepted else DOWNLOAD
+                    "error": "订阅服务器返回 403" if accepted else CERT_FAILED
                 }, label
                 expected = [("/denied", "Clash.Meta")] if accepted else []
                 assert server.requests == expected, label

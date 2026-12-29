@@ -43,7 +43,7 @@ js = js.replace(
   $("fetchBtn").textContent="添加示例订阅";
   $("pick").textContent="添加示例文件";
   $("importText").textContent="导入示例节点";
-  for(const id of ["pick","fetchBtn","importText"])$(id).onclick=()=>update("add",JSON.stringify({name:$("newName").value.trim(),agent:id==="fetchBtn"?$("newAgent").value.trim():"",remote:id==="fetchBtn",viaCurrent:id==="fetchBtn"&&$("newVia").getAttribute("aria-checked")==="true"}));
+  for(const id of ["pick","fetchBtn","importText"])$(id).onclick=()=>update("add",JSON.stringify({name:$("newName").value.trim(),agent:id==="fetchBtn"?$("newAgent").value.trim():"",remote:id==="fetchBtn",updateHours:id==="fetchBtn"?Number($("newHours").value):0,viaCurrent:id==="fetchBtn"&&$("newVia").getAttribute("aria-checked")==="true"}));
   update("status");
 } else {""",
 )

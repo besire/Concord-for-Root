@@ -132,7 +132,6 @@ def require_private_network(peer=False):
 
 def system_tools(d):
     # ip and iptables are Ubuntu user space, with the WSL kernel's real netfilter.
-    # Only the package manager response is a fixture.
     net = q.parent / "net"
     backend = os.environ.get("CFR_XTABLES", "legacy")
     assert backend in ("nft", "legacy")
@@ -163,7 +162,9 @@ def system_tools(d):
     script.write_text(
         """#!/bin/sh
 case "$*" in
-  "user list") echo "UserInfo{0:test:0}" ;;
+  "user list")
+    if [ -f /run/inspect-fault ]; then /bin/sh /run/inspect-fault || exit 1; fi
+    echo "UserInfo{0:test:0}" ;;
   "package list packages -U --user 0")
     echo package:test.concord.one uid:10100
     echo package:test.concord.control uid:10101
@@ -192,7 +193,7 @@ esac
 
 def serve():
     # Only the private veth peers exist in this namespace.
-    for n in (21, 22):
+    for n in (21, 22, 23):
         name = f"peer{n}"
         execute("ip", "addr", "add", f"198.18.{n}.2/24", "dev", name)
         execute("ip", "link", "set", name, "up")
@@ -204,6 +205,7 @@ def serve():
     for ip in ["2001:db8:20::2/64", "fd00:20::2/64"]:
         execute("ip", "-6", "addr", "add", ip, "dev", "peer", "nodad")
     execute("ip", "link", "set", "peer", "up")
+    execute("ip", "route", "add", "192.168.66.0/24", "via", "192.168.20.1")
     poll = selectors.DefaultSelector()
     broadcast = socket.socket(type=socket.SOCK_DGRAM)
     broadcast.bind(("0.0.0.0", 32002))
@@ -222,10 +224,12 @@ def serve():
         ("198.18.0.2", 32001),
         ("198.18.21.2", 32001),
         ("198.18.22.2", 32001),
+        ("198.18.23.2", 32001),
         ("192.168.20.2", 32001),
         ("198.18.0.2", 53),
         ("198.18.21.2", 53),
         ("198.18.22.2", 53),
+        ("198.18.23.2", 53),
         ("198.18.0.2", 443),
         ("198.18.0.2", 500),
         ("198.18.0.2", 4500),
@@ -335,7 +339,7 @@ def start_peer():
     for ip in ["2001:db8:20::1/64", "fd00:20::1/64"]:
         execute("ip", "-6", "addr", "add", ip, "dev", "app0", "nodad")
     execute("ip", "link", "set", "app0", "up")
-    for n, name in [(21, "wlan0"), (22, "rmnet_data0")]:
+    for n, name in [(21, "wlan0"), (22, "rmnet_data0"), (23, "tun0")]:
         v = f"peer{n}"
         execute("ip", "link", "add", name, "type", "veth", "peer", "name", v)
         execute("ip", "link", "set", v, "netns", str(child.pid))
@@ -790,16 +794,26 @@ def check_local_paths(run, v6):
     assert run("inspect")["hits"] == before
 
 
-def check_local_priority(run):
+def inspect_fault(d, run, command):
+    # Inject the fault while inspect holds network.lock so the route watcher
+    # cannot repair it before manual verification.
+    fault = d / "run/inspect-fault"
+    fault.write_text("/system/bin/" + command + "\n")
+    try:
+        return run("inspect", fail=True)["error"]
+    finally:
+        fault.unlink()
+
+
+def check_local_priority(d, run):
     # Only inside the private network. Keep local delivery working at
     # priority 10 so the control socket remains reachable during the fault.
     assert os.getpid() == 1
     rule = ("ip", "-4", "rule")
     execute(*rule, "add", "pref", "10", "lookup", "local")
     try:
-        execute(*rule, "del", "pref", "0", "lookup", "local")
         try:
-            error = run("inspect", fail=True)["error"]
+            error = inspect_fault(d, run, "ip -4 rule del pref 0 lookup local")
             assert "本机路由表" in error and "已结束接管" in error, error
             assert "本机路由表" in run("start", fail=True)["error"]
             assert "capture" not in run("status")
@@ -815,6 +829,147 @@ def check_local_priority(run):
 
 # A usable proxy is required for device DNS, even if the current data policy is DIRECT.
 direct_nodes = nodes + "proxy-groups: [{name: PROXY, type: select, proxies: [DIRECT, A]}]\n"
+
+
+def tether_test(d, runtime, save_plan, plan, snapshot):
+    from recovery_test import wait_until
+
+    run, _, _, _, home, _, _ = runtime
+    for tool in ("settings", "device_config"):
+        script = d / "system/bin" / tool
+        script.write_text(
+            """#!/bin/sh
+case "$1" in
+  get) if [ -f /run/$3 ]; then read value < /run/$3; echo "$value"; else echo null; fi ;;
+  put)
+    if [ "$4" = 1 ] && [ -f /run/start-ap ]; then
+      ip -4 rule add pref 21000 iif ap0 lookup main || exit 1
+    fi
+    if [ "$4" = 0 ] && [ -f /run/reject-restore ]; then exit 1; fi
+    echo "$4" > /run/$3 ;;
+  delete) /bin/rm -f /run/$3 ;;
+esac
+"""
+        )
+        script.chmod(0o755)
+    hw = d / "run/tether_offload_disabled"
+    bpf = d / "run/override_tether_enable_bpf_offload"
+    hw.write_text("0\n")
+    wifi = d / "run/home-wifi"
+    dumpsys = d / "system/bin/dumpsys"
+    dumpsys.write_text(
+        """#!/bin/sh
+if [ -f /run/fail-wifi ]; then /bin/rm /run/fail-wifi; exit 1; fi
+if [ "$1" = wifi ] && [ -f /run/home-wifi ]; then
+  echo 'mWifiInfo SSID: "Home", Supplicant state: COMPLETED'
+fi
+"""
+    )
+    dumpsys.chmod(0o755)
+    Path("/proc/sys/net/ipv4/ip_forward").write_text("1")
+    with sp.Popen(
+        ["unshare", "--net", "sh", "-c", "echo ready; read finish"],
+        stdin=sp.PIPE,
+        stdout=sp.PIPE,
+    ) as client:
+        assert client.stdout.readline() == b"ready\n"
+        ns = ["nsenter", "-t", str(client.pid), "-n"]
+        execute("ip", "link", "add", "ap0", "type", "veth", "peer", "name", "client0")
+        execute("ip", "link", "set", "client0", "netns", str(client.pid))
+        execute("ip", "addr", "add", "192.168.66.1/24", "dev", "ap0")
+        execute("ip", "link", "set", "ap0", "addrgenmode", "none")
+        execute("ip", "link", "set", "ap0", "up")
+        execute(*ns, "ip", "addr", "add", "192.168.66.2/24", "dev", "client0")
+        execute(*ns, "ip", "link", "set", "client0", "up")
+        execute(*ns, "ip", "route", "add", "default", "via", "192.168.66.1")
+
+        def probe(code):
+            sp.run(
+                [*ns, sys.executable, "-B", "-c", "from network_test import request, socket; " + code],
+                cwd=ROOT / "tools",
+                check=True,
+                timeout=12,
+            )
+
+        initial = snapshot()
+        shared = {**plan, "tether": True, "wifiPause": ["Home"]}
+        save_plan(shared)
+        run("start")
+        assert hw.read_text() == "1\n" and bpf.read_text() == "false\n"
+        probe("request(0, False, False)")
+        # Start sharing after the repair has already resolved its interfaces.
+        start_ap = d / "run/start-ap"
+        start_ap.touch()
+        execute("ip", "-4", "rule", "del", "pref", "9000", "lookup", "17892")
+        event = home / "route-event.json"
+        wait_until(lambda: event.exists() and json.loads(event.read_bytes())["repaired"])
+        start_ap.unlink()
+        journal = home / "capture.json"
+        wait_until(lambda: json.loads(journal.read_bytes())["Target"]["tether"]["interfaces"] == ["ap0"])
+        print("PASS hotspot change during repair survives the successful rebuild")
+        probe("request(0, True, True); request(0, False, False, '192.168.20.2')")
+        with socket.socket() as phone:
+            phone.settimeout(3)
+            phone.bind(("198.18.0.1", 0))
+            phone.listen()
+            probe(f"socket.create_connection({phone.getsockname()}, 3).close()")
+            conn, sender = phone.accept()
+            conn.close()
+            assert sender[0] == "192.168.66.2"
+        # Keep ap0 and its netd rule live while the phone joins and leaves Home.
+        address = ["192.0.2.42/32", "dev", "wlan0"]
+        for retry in (False, True):
+            if retry:
+                # Force a failed repair with no journal left during backoff.
+                busy = ["pref", "9000", "lookup", "main"]
+                execute("ip", "-4", "rule", "add", *busy)
+                execute("ip", "-4", "rule", "del", "pref", "9000", "lookup", "17892")
+                wait_until(lambda: event.exists() and not json.loads(event.read_bytes())["ok"])
+                assert not journal.exists()
+            wifi.touch()
+            execute("ip", "addr", "add", *address)
+            if retry:
+                execute("ip", "-4", "rule", "del", *busy)
+            wait_until(lambda: (home / "paused").exists())
+            paused = run("status")
+            assert paused["wifiPaused"] and "capture" not in paused
+            assert snapshot()[0] == initial[0] and hw.read_text() == "0\n" and not bpf.exists()
+            probe("request(0, False, False)")
+            if not retry:
+                fail_wifi = d / "run/fail-wifi"
+                fail_wifi.touch()
+                extra = ["192.0.2.43/32", "dev", "wlan0"]
+                execute("ip", "addr", "add", *extra)
+                wait_until(lambda: not fail_wifi.exists())
+                assert run("status")["wifiPaused"]
+                execute("ip", "addr", "del", *extra)
+            wifi.unlink()
+            execute("ip", "addr", "del", *address)
+            wait_until(lambda: not (home / "paused").exists())
+            assert hw.read_text() == "1\n" and bpf.read_text() == "false\n"
+            probe("request(0, True, True)")
+        print("PASS Wi-Fi pause restores tether offload and leaving resumes capture")
+        save_plan({**shared, "dns": "system"})
+        probe("request(0, True, False)")
+        bpf.write_text("true\n")
+        save_plan(plan)
+        assert hw.read_text() == "0\n" and bpf.read_text() == "true\n"
+        bpf.unlink()
+        execute("ip", "-4", "rule", "del", "pref", "21000", "iif", "ap0", "lookup", "main")
+        save_plan(shared)
+        reject = d / "run/reject-restore"
+        reject.touch()
+        run("stop")
+        assert snapshot() == initial and hw.read_text() == "1\n" and not bpf.exists()
+        assert not journal.exists()
+        reject.unlink()
+        hw.write_text("0\n")
+        print("PASS user offload change preserved, failed settings write does not block BPF restore or stop")
+        run("start")
+        crash_without_panel(home, "supervisor", snapshot, initial)
+        assert hw.read_text() == "0\n" and not bpf.exists()
+        run("stop")
+    print("PASS tether TCP/UDP, device DNS, local bypass, offload and crash cleanup")
 
 
 def test(d):
@@ -874,7 +1029,7 @@ def test(d):
                 request6(selected, True)
                 request6(other, False)
             check_local_paths(run, v6)
-            check_local_priority(run)
+            check_local_priority(d, run)
             save_plan(direct)
             assert snapshot() == initial
         print("PASS no addrtype, new local addresses, directed broadcast")
@@ -970,8 +1125,6 @@ def test(d):
         assert snapshot() == conflict and run("status")["access"] == direct
         execute("ip", "-4", "rule", "del", "pref", "9000", "lookup", "17893")
         save_plan({**plan, "uid": other}, True)
-        save_plan({**plan, "allow": ["test.shared.one"]}, True)
-        save_plan({**plan, "allow": ["test.deleted"]}, True)
         with socket.socket(type=socket.SOCK_DGRAM) as holder:
             holder.bind(("127.0.0.1", 17892))
             assert "未就绪" in save_plan(plan, True)["error"]
@@ -979,7 +1132,7 @@ def test(d):
         assert snapshot() == initial
         assert "capture" not in run("probe")
         print(
-            "PASS conflicting policy, unverified or changed UID and UDP-only port conflict"
+            "PASS conflicting policy, untrusted UID input and UDP-only port conflict"
         )
         s = save_plan(plan)
         info = {"count": 1, "dns": app["dns"]}
@@ -1006,6 +1159,8 @@ def test(d):
                 after,
             )
             print("PASS counters, repeated enable, LAN and root bypass")
+            request(selected, True, False, "198.18.23.2")
+            print("PASS tun0 keeps VPN DNS while application data is forwarded")
             for first, second, port in [
                 (selected, other, 24753),
                 (other, selected, 24754),
@@ -1143,15 +1298,22 @@ def test(d):
         reused_dns(other, 24756, True)
         request(selected, True, True)
         request(other, True, True)
-        assert save_plan({**both, "mode": "exclude"})["capture"]["count"] == 2
+        excluded = save_plan({**both, "mode": "exclude"})["capture"]
+        assert excluded == {"users": [0], "excluded": 1, "dns": app["dns"]}
         reused_dns(other, 24756, True)
         request(other, False, True)
         request(selected, True, True)
-        assert save_plan({**both, "enabled": False})["capture"]["count"] == 3
+        whole = save_plan({**both, "enabled": False})["capture"]
+        assert whole == {"users": [0], "excluded": 0, "dns": app["dns"]}
+        request(10103, True, True)
+        request(19999, True, True)
         request(other, True, True)
         request(selected, True, True)
         request(0, False, True)
-        save_plan({**both, "allow": ["test.shared.two"]}, True)
+        shared = save_plan({**both, "allow": ["test.shared.one", "test.shared.two", "test.deleted"]})
+        assert shared["capture"] == {**info, "missing": ["test.deleted"]}
+        request(10103, True, True)
+        request(selected, False, True)
         assert core_pid(home) == original
         print("PASS multi-select, exclusions, all eligible, core stayed live")
         assert save_plan({**plan, "allow": []})["capture"]["count"] == 0
@@ -1168,7 +1330,21 @@ def test(d):
         send("choose", json.dumps({"group": "PROXY", "name": "B"}))
         request(selected, True, False, node=True)
         crash_without_panel(home, "core", snapshot, initial)
-        launch(mod / "service.sh")
+        # Simulate an upgrade taking more than two minutes to unlock profiles.
+        getprop = d / "system/bin/getprop"
+        getprop.write_text(
+            """#!/bin/sh
+read n < /run/waits
+echo $((n + 1)) > /run/waits
+[ "$n" -ge 121 ] && echo 1
+"""
+        )
+        getprop.chmod(0o755)
+        waits = d / "run/waits"
+        waits.write_text("0\n")
+        launch("-c", 'sleep() { :; }; . "$0"', mod / "service.sh")
+        assert waits.read_text() == "122\n"
+        getprop.unlink()
         assert run("status")["capture"]["count"] == 1
         request(selected, True, False, node=True)
         request(other, False, False)
@@ -1178,8 +1354,8 @@ def test(d):
         save_plan(plan)
         # Simulate a connectivity manager removing a module rule. The verifier
         # should release everything it still owns and avoid unrelated entries.
-        execute("ip", "-4", "rule", "del", "pref", "9000", "lookup", "17892")
-        assert "已结束接管" in run("inspect", fail=True)["error"]
+        error = inspect_fault(d, run, "ip -4 rule del pref 9000 lookup 17892")
+        assert "已结束接管" in error
         broken = run("status")
         assert (
             "capture" not in broken and broken["networkFault"] and broken["canReapply"]
@@ -1191,8 +1367,11 @@ def test(d):
         print("PASS missing policy detected, precise restoration and reapplication")
         session = json.loads((home / "capture.json").read_bytes())
         assert session["Target"]["dns"] == "device" and session["Count"] == 15
-        xt("-t","mangle","-D","OUTPUT","-p","udp","--dport","53","-m","mark","--mark","0x0/0xf000000","-j", f"CFR_{session['ID']}_D")
-        assert "已结束接管" in run("inspect", fail=True)["error"]
+        error = inspect_fault(
+            d, run, "iptables -t mangle -D OUTPUT -p udp --dport 53 "
+            f"-m mark --mark 0x0/0xf000000 -j CFR_{session['ID']}_D",
+        )
+        assert "已结束接管" in error
         assert run("status")["canReapply"] and snapshot() == initial
         assert run("restore")["capture"] == info
         reused_dns(selected, 24757, True)
@@ -1233,6 +1412,8 @@ def test(d):
         state = run("status")
         assert "capture" not in state and not state["running"] and not state["enabled"]
         print("PASS exact network restoration")
+        with without_extensions(d, "addrtype"):
+            tether_test(d, runtime, save_plan, plan, snapshot)
 
 
 if __name__ == "__main__":

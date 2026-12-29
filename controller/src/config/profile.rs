@@ -1,4 +1,4 @@
-//! Only inline nodes, policy groups and rules cross the import boundary.
+//! Only nodes, HTTPS providers, policy groups and rules cross the import boundary.
 //! Listener addresses, trust material, DNS and capture are local decisions.
 
 use std::collections::{HashMap, HashSet};
@@ -17,6 +17,7 @@ const INVALID: &str = "请导入单份 Clash YAML 配置";
 pub struct GroupSpec {
     pub name: String,
     pub members: Vec<String>,
+    pub dynamic: bool,
     pub kind: String,
     pub default_selected: Option<String>,
     pub hidden: bool,
@@ -27,17 +28,21 @@ pub struct Layout {
     pub rules: Vec<String>,
 }
 
+fn match_target(rules: &[String]) -> &str {
+    rules
+        .iter()
+        .find_map(|line| {
+            let (rule, target) = line.split_once(',')?;
+            rule.trim()
+                .eq_ignore_ascii_case("MATCH")
+                .then(|| target.trim())
+        })
+        .unwrap_or_default()
+}
+
 impl Layout {
     pub fn match_target(&self) -> &str {
-        self.rules
-            .iter()
-            .find_map(|line| {
-                let (rule, target) = line.split_once(',')?;
-                rule.trim()
-                    .eq_ignore_ascii_case("MATCH")
-                    .then(|| target.trim())
-            })
-            .unwrap_or_default()
+        match_target(&self.rules)
     }
 
     pub fn entry(&self) -> &str {
@@ -90,6 +95,7 @@ pub(crate) fn layout(doc: &Value) -> Result<Layout> {
         groups.push(GroupSpec {
             name: spec["name"].as_str().unwrap_or_default().to_owned(),
             members: strings(&spec["proxies"])?,
+            dynamic: uses_providers(spec),
             kind: spec["type"].as_str().unwrap_or_default().to_owned(),
             default_selected: spec["default-selected"].as_str().map(str::to_owned),
             hidden,
@@ -157,7 +163,6 @@ fn safe_fields(value: &Value) -> bool {
                 option_key(key).as_str(),
                 "routing-mark"
                     | "interface-name"
-                    | "dialer-proxy"
                     | "certificate"
                     | "private-key"
                     | "ca"
@@ -203,6 +208,10 @@ fn parse_exclude_types(raw: &Value) -> Result<Vec<String>> {
     }
 }
 
+fn uses_providers(group: &Value) -> bool {
+    group["include-all-providers"] == true || group["use"].as_array().is_some_and(|v| !v.is_empty())
+}
+
 fn resolve_group_members(
     raw: &Value,
     nodes: &[(String, String)],
@@ -219,6 +228,10 @@ fn resolve_group_members(
         ensure!(valid_name(name), "无效的成员名称");
         out.push(name.to_owned());
     }
+    let include_all = raw["include-all"] == true || raw["include-all-proxies"] == true;
+    if uses_providers(raw) && !include_all {
+        return Ok(out);
+    }
     let filter = compile_group_regex(raw, "filter")?;
     let exclude_filter = compile_group_regex(raw, "exclude-filter")?;
     let exclude_types = parse_exclude_types(raw)?;
@@ -230,7 +243,6 @@ fn resolve_group_members(
                     .iter()
                     .any(|(n, t)| n == name && exclude_types.contains(t)))
     });
-    let include_all = raw["include-all"] == true || raw["include-all-proxies"] == true;
     if include_all {
         let present: HashSet<_> = out.iter().map(String::as_str).collect();
         let extra: Vec<_> = nodes
@@ -244,6 +256,9 @@ fn resolve_group_members(
             .map(|(name, _)| name.clone())
             .collect();
         out.extend(extra);
+    }
+    if uses_providers(raw) {
+        return Ok(out);
     }
     if out.is_empty() && (include_all || explicit) {
         out.push("REJECT".to_owned());
@@ -264,6 +279,19 @@ fn sanitized_group(
     index: usize,
 ) -> Result<Value> {
     let mut g = json!({"name":raw["name"], "type":raw["type"], "proxies":members});
+    if uses_providers(raw) {
+        for key in [
+            "use",
+            "include-all-providers",
+            "filter",
+            "exclude-filter",
+            "exclude-type",
+        ] {
+            if let Some(value) = raw.get(key) {
+                g[key] = value.clone();
+            }
+        }
+    }
     if raw["type"] == "select"
         && !raw["default-selected"].is_null()
         && raw["default-selected"] != ""
@@ -276,7 +304,7 @@ fn sanitized_group(
             .map(String::as_str)
             .unwrap_or(raw_default);
         ensure!(
-            members.iter().any(|n| n == default),
+            uses_providers(raw) || members.iter().any(|n| n == default),
             "第 {index} 组的默认节点不在组内"
         );
         g["default-selected"] = Value::String(default.to_owned());
@@ -476,64 +504,55 @@ fn sanitize_rule_providers(
     Ok(out)
 }
 
-fn validate_rules(
-    rules: &mut [String],
-    known: &HashSet<String>,
-    edges: &HashMap<String, Vec<String>>,
-    providers: &HashSet<String>,
-    renames: &HashMap<String, String>,
-    entry: &mut String,
-) -> Result<()> {
-    for (index, line) in (1..).zip(rules.iter_mut()) {
-        let mut fields: Vec<_> = line.split(',').map(str::trim).collect();
-        let no_resolve = fields.len() > 2
-            && fields
-                .last()
-                .is_some_and(|f| f.eq_ignore_ascii_case("no-resolve"));
-        if no_resolve {
-            fields.pop();
-        }
-        let raw_target = *fields.last().unwrap();
-        let target = renames
-            .get(raw_target)
-            .map(String::as_str)
-            .unwrap_or(raw_target);
-        match fields[0].to_ascii_uppercase().as_str() {
-            "MATCH" => {
-                ensure!(fields.len() == 2, "第 {index} 条 MATCH 格式无效");
-                if target != "GLOBAL" && edges.contains_key(target) {
-                    *entry = target.to_owned();
-                }
-            }
-            "RULE-SET" => {
-                ensure!(fields.len() == 3, "第 {index} 条规则格式无效");
-                ensure!(
-                    providers.contains(fields[1]),
-                    "第 {index} 条 RULE-SET 引用了不存在的规则集"
-                );
-            }
-            "DOMAIN" | "DOMAIN-SUFFIX" | "DOMAIN-KEYWORD" | "DOMAIN-WILDCARD" | "DOMAIN-REGEX"
-            | "IP-CIDR" | "IP-CIDR6" | "SRC-IP-CIDR" | "DST-PORT" | "SRC-PORT" | "NETWORK"
-            | "PROCESS-NAME" | "PROCESS-PATH" | "IN-TYPE" | "IN-PORT" | "IP-SUFFIX" | "UID" => {
-                ensure!(fields.len() == 3, "第 {index} 条规则格式无效")
-            }
-            _ => bail!("第 {index} 条规则不在离线支持范围，请使用内联规则"),
-        }
+fn sanitize_proxy_providers(raw: &mut Value) -> Result<()> {
+    if raw.is_null() {
+        return Ok(());
+    }
+    for (name, entry) in raw.as_object_mut().ok_or_else(|| anyhow!(INVALID))? {
         ensure!(
-            known.contains(target),
-            "第 {index} 条规则引用了不存在的出口"
+            valid_name(name) && entry["type"] == "http",
+            "代理提供者名称无效或类型不是 http"
         );
-        if target != raw_target {
-            let mut rebuilt: Vec<String> = fields[..fields.len() - 1]
-                .iter()
-                .map(|s| (*s).to_owned())
-                .collect();
-            rebuilt.push(target.to_owned());
-            if no_resolve {
-                rebuilt.push("no-resolve".to_owned());
-            }
-            *line = rebuilt.join(",");
-        }
+        ensure!(
+            entry["url"]
+                .as_str()
+                .is_some_and(|url| uri::valid(url, Usage::Subscription)),
+            "代理提供者 {name} 的下载地址无效"
+        );
+        ensure!(
+            safe_fields(entry),
+            "代理提供者 {name} 包含不支持的文件或路由选项"
+        );
+        // Only the remote source supplies nodes. Do not forward local paths or fallback payloads.
+        entry.as_object_mut().unwrap().retain(|key, _| {
+            matches!(
+                key.as_str(),
+                "type"
+                    | "url"
+                    | "proxy"
+                    | "header"
+                    | "interval"
+                    | "size-limit"
+                    | "health-check"
+                    | "filter"
+                    | "exclude-filter"
+                    | "exclude-type"
+                    | "dialer-proxy"
+                    | "override"
+            )
+        });
+        // The core downloads these nodes after import. Apply the same protocol
+        // and routing restrictions before it constructs each outbound.
+        entry["exclude-type"] = match entry["exclude-type"].as_str() {
+            Some(types) if !types.is_empty() => json!(format!("{types}|easytier|tailscale")),
+            _ => json!("easytier|tailscale"),
+        };
+        ensure!(
+            entry["override"].is_null() || entry["override"].is_object(),
+            INVALID
+        );
+        entry["override"]["interface-name"] = json!("");
+        entry["override"]["routing-mark"] = json!(0);
     }
     Ok(())
 }
@@ -550,6 +569,7 @@ fn policies(
     nodes: Vec<(String, String)>,
     mut known: HashSet<String>,
     raw_rule_providers: Value,
+    has_providers: bool,
     renames: &HashMap<String, String>,
 ) -> Result<PolicyOutput> {
     ensure!(raw_groups.len() <= 128, "代理组超过 128 个");
@@ -559,13 +579,20 @@ fn policies(
         while known.contains(&name) {
             name.push('_');
         }
-        raw_groups.push(json!({"name":name,"type":"select","proxies":names}));
+        let mut group = json!({"name":name,"type":"select","proxies":names});
+        if has_providers {
+            group["include-all-providers"] = true.into();
+        }
+        raw_groups.push(group);
     }
     let mut groups = Vec::new();
     let mut edges = HashMap::new();
     let mut keys = Vec::new();
     let mut total = 0;
-    for (i, raw) in (1..).zip(raw_groups) {
+    for (i, mut raw) in (1..).zip(raw_groups) {
+        if has_providers && raw["include-all"] == true {
+            raw["include-all-providers"] = true.into();
+        }
         let name = raw["name"].as_str().unwrap_or_default();
         ensure!(
             valid_name(name) && !known.contains(name),
@@ -583,16 +610,15 @@ fn policies(
             ensure!(
                 !matches!(
                     k.as_str(),
-                    "use"
-                        | "include-all-providers"
-                        | "dialer-proxy"
-                        | "interface-name"
-                        | "routing-mark"
+                    "dialer-proxy" | "interface-name" | "routing-mark"
                 ),
-                "第 {i} 组含不支持的 {k}，请使用内联成员"
+                "第 {i} 组含不支持的 {k}"
             );
             ensure!(
-                !matches!(k.as_str(), "filter" | "exclude-filter" | "exclude-type") || key == &k,
+                !matches!(
+                    k.as_str(),
+                    "filter" | "exclude-filter" | "exclude-type" | "use" | "include-all-providers"
+                ) || key == &k,
                 "第 {i} 组参数 {key} 格式无效"
             );
         }
@@ -610,23 +636,17 @@ fn policies(
         visit(key, &known, &edges, &mut visited)?;
     }
     let rule_providers = sanitize_rule_providers(raw_rule_providers, &known, renames)?;
-    let provider_names: HashSet<String> = rule_providers.keys().cloned().collect();
-    let mut entry = keys
+    // Concord parses rule operands (including nested commas) and validates targets.
+    let target = match_target(&rules);
+    let entry = keys
         .iter()
-        .find(|n| *n != "GLOBAL")
+        .find(|n| *n == target && target != "GLOBAL")
+        .or_else(|| keys.iter().find(|n| *n != "GLOBAL"))
         .unwrap_or(&keys[0])
         .clone();
     if rules.is_empty() {
         rules = common_rules(&entry);
     }
-    validate_rules(
-        &mut rules,
-        &known,
-        &edges,
-        &provider_names,
-        renames,
-        &mut entry,
-    )?;
     if !known.contains("GLOBAL") {
         let mut all = vec![entry.clone()];
         all.extend(keys.into_iter().filter(|name| *name != entry));
@@ -655,117 +675,88 @@ fn take_rows(doc: &mut Value, key: &str) -> Result<Vec<Value>> {
     }
 }
 
-fn supported_proxy_type(kind: &str) -> bool {
-    matches!(
-        kind,
-        "ss" | "trojan"
-            | "vmess"
-            | "vless"
-            | "socks5"
-            | "http"
-            | "hysteria2"
-            | "tuic"
-            | "anytls"
-            | "mieru"
-            | "hysteria"
-            | "ssr"
-            | "snell"
-            | "naive"
-            | "shadowquic"
-            | "gost-relay"
-            | "ssh"
-    )
-}
-
-fn safe_protocol_label(kind: &str) -> Option<&str> {
-    (!kind.is_empty()
-        && kind.len() <= 32
-        && kind
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')))
-    .then_some(kind)
-}
-
-fn valid_port_number(value: &Value) -> bool {
-    value.as_i64().is_some_and(|p| (1..=65535).contains(&p))
-        || value
-            .as_str()
-            .is_some_and(|s| parse_port_str(s.trim()).is_some())
-}
-
-fn parse_port_str(part: &str) -> Option<u16> {
-    if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    part.parse::<u16>().ok().filter(|&p| p >= 1)
-}
-
-fn valid_port_range(text: &str) -> bool {
-    let Some((begin, end)) = text.split_once('-') else {
-        return false;
-    };
-    matches!(
-        (parse_port_str(begin), parse_port_str(end)),
-        (Some(a), Some(b)) if a <= b
-    )
-}
-
-fn valid_ports_spec(value: &Value) -> bool {
-    if valid_port_number(value) {
-        return true;
-    }
-    let Some(text) = value.as_str() else {
-        return false;
-    };
-    let mut count = 0usize;
-    for part in text
-        .split([',', '/'])
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-    {
-        let ok = match part.split_once('-') {
-            Some((a, b)) => {
-                matches!(
-                    (parse_port_str(a.trim()), parse_port_str(b.trim())),
-                    (Some(_), Some(_))
-                )
+pub(super) fn remove_nodes(doc: &mut Value, skipped: &mut Vec<String>) -> Result<()> {
+    let mut removed: HashSet<_> = skipped.iter().cloned().collect();
+    let nodes = doc["proxies"].as_array_mut().unwrap();
+    // A chain through an unbundled node cannot be handed to the core or dial directly.
+    loop {
+        let before = removed.len();
+        nodes.retain(|node| {
+            let name = node["name"].as_str().unwrap();
+            if removed.contains(name) {
+                return false;
             }
-            None => parse_port_str(part).is_some(),
-        };
-        if !ok {
-            return false;
+            if node["dialer-proxy"]
+                .as_str()
+                .is_some_and(|n| removed.contains(n))
+            {
+                removed.insert(name.to_owned());
+                skipped.push(name.to_owned());
+                return false;
+            }
+            true
+        });
+        if removed.len() == before {
+            break;
         }
-        count += 1;
     }
-    count > 0
-}
-
-fn valid_node_port(kind: &str, node: &Value) -> bool {
-    let port = &node["port"];
-    match kind {
-        "mieru" => {
-            let range = &node["port-range"];
-            let has_range = !range.is_null() && range.as_str() != Some("");
-            let has_port = !port.is_null() && port.as_i64() != Some(0);
-            match (has_port, has_range) {
-                (true, false) => valid_port_number(port),
-                (false, true) => range.as_str().is_some_and(valid_port_range),
-                _ => false,
+    let dropped = |name: &Value| name.as_str().is_some_and(|n| removed.contains(n));
+    ensure!(
+        !nodes.is_empty() || doc["proxy-providers"].is_object(),
+        "没有可用的代理节点"
+    );
+    for group in doc["proxy-groups"].as_array_mut().unwrap() {
+        let dynamic = uses_providers(group);
+        let members = group["proxies"].as_array_mut().unwrap();
+        members.retain(|n| !dropped(n));
+        if members.is_empty() && !dynamic {
+            members.push(json!("REJECT"));
+        }
+        if dropped(&group["default-selected"]) {
+            group.as_object_mut().unwrap().remove("default-selected");
+        }
+    }
+    // Preserve the core's refusal for direct references to quarantined nodes.
+    // Work backwards from the target, leaving the expression and flags untouched.
+    let reject = |lines: &mut Value| {
+        for line in lines.as_array_mut().into_iter().flatten() {
+            let Some(text) = line.as_str() else { continue };
+            if text
+                .split_once(',')
+                .is_some_and(|(kind, _)| kind.trim().eq_ignore_ascii_case("SUB-RULE"))
+            {
+                continue;
+            }
+            let mut body = text;
+            while let Some((head, tail)) = body.rsplit_once(',') {
+                if removed.contains(tail.trim()) {
+                    *line = json!(format!("{head},REJECT{}", &text[body.len()..]));
+                    break;
+                }
+                if !matches!(tail.trim(), "no-resolve" | "src" | "extended-matching") {
+                    break;
+                }
+                body = head;
             }
         }
-        "hysteria" | "hysteria2" => {
-            let ports = &node["ports"];
-            let has_ports = !ports.is_null() && ports.as_str() != Some("");
-            let has_port = !port.is_null() && port.as_i64() != Some(0);
-            (has_port || has_ports)
-                && (!has_port || valid_port_number(port))
-                && (!has_ports || valid_ports_spec(ports))
-        }
-        _ => valid_port_number(port),
+    };
+    reject(&mut doc["rules"]);
+    if let Some(sections) = doc.get_mut("sub-rules").and_then(Value::as_object_mut) {
+        sections.values_mut().for_each(reject);
     }
+    Ok(())
 }
 
 pub fn profile(store: &Store, data: &[u8], sample: bool) -> Result<Vec<u8>> {
+    import_profile(store, data, sample, &mut Vec::new())
+}
+
+pub(super) fn import_profile(
+    store: &Store,
+    data: &[u8],
+    sample: bool,
+    skipped: &mut Vec<String>,
+) -> Result<Vec<u8>> {
     let mut source = if sample {
         Document::default()
     } else {
@@ -780,15 +771,14 @@ pub fn profile(store: &Store, data: &[u8], sample: bool) -> Result<Vec<u8>> {
         .get_mut("rule-providers")
         .map(Value::take)
         .unwrap_or(Value::Null);
+    let mut providers = doc
+        .get_mut("proxy-providers")
+        .map(Value::take)
+        .unwrap_or_default();
+    sanitize_proxy_providers(&mut providers)?;
+    let has_providers = providers.as_object().is_some_and(|map| !map.is_empty());
     ensure!(
-        doc["proxy-providers"].is_null() || doc["proxy-providers"].is_object(),
-        INVALID
-    );
-    let external_proxies = doc["proxy-providers"]
-        .as_object()
-        .is_some_and(|map| !map.is_empty());
-    ensure!(
-        sample || (1..=1000).contains(&nodes.len()),
+        sample || nodes.len() <= 1000 && (has_providers || !nodes.is_empty()),
         "需要 1 至 1000 个 proxies 节点"
     );
     let mut known: HashSet<_> = ["DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"]
@@ -802,11 +792,8 @@ pub fn profile(store: &Store, data: &[u8], sample: bool) -> Result<Vec<u8>> {
         let name = raw_name.trim().to_owned();
         let raw_kind = node["type"].as_str().unwrap_or_default().to_owned();
         let kind = raw_kind.to_ascii_lowercase();
-        if !supported_proxy_type(&kind) {
-            match safe_protocol_label(&raw_kind) {
-                Some(label) => bail!("第 {i} 个节点的协议暂不支持（{label}）"),
-                None => bail!("第 {i} 个节点的协议暂不支持"),
-            }
+        if matches!(kind.as_str(), "easytier" | "tailscale") {
+            skipped.push(name.clone());
         }
         if kind != raw_kind {
             node["type"] = Value::String(kind.clone());
@@ -820,13 +807,6 @@ pub fn profile(store: &Store, data: &[u8], sample: bool) -> Result<Vec<u8>> {
             renames.insert(raw_name, name.clone());
         }
         ensure!(
-            node["server"]
-                .as_str()
-                .is_some_and(|s| !s.trim().is_empty()),
-            "第 {i} 个节点服务器地址无效"
-        );
-        ensure!(valid_node_port(&kind, node), "第 {i} 个节点端口无效");
-        ensure!(
             source.safe_node(i - 1) && safe_fields(node),
             "第 {i} 个节点包含不支持的文件或路由选项"
         );
@@ -836,10 +816,6 @@ pub fn profile(store: &Store, data: &[u8], sample: bool) -> Result<Vec<u8>> {
     if sample {
         node_specs.push(("DIRECT".into(), String::new()));
     }
-    ensure!(
-        !external_proxies,
-        "此配置需要外部 provider，请导入包含节点和规则的内联配置"
-    );
     let PolicyOutput {
         groups,
         rules,
@@ -850,6 +826,7 @@ pub fn profile(store: &Store, data: &[u8], sample: bool) -> Result<Vec<u8>> {
         node_specs,
         known,
         raw_rule_providers,
+        has_providers,
         &renames,
     )?;
     // No permanent credential is created for malformed provider input.
@@ -861,8 +838,17 @@ pub fn profile(store: &Store, data: &[u8], sample: bool) -> Result<Vec<u8>> {
     });
     source.data["proxies"] = Value::Array(nodes);
     source.data["proxy-groups"] = Value::Array(groups);
+    if has_providers {
+        source.data["proxy-providers"] = providers;
+    }
+    if let Some(sub_rules) = doc.get_mut("sub-rules") {
+        source.data["sub-rules"] = sub_rules.take();
+    }
     if !rule_providers.is_empty() {
         source.data["rule-providers"] = Value::Object(rule_providers);
+    }
+    if !skipped.is_empty() {
+        remove_nodes(&mut source.data, skipped)?;
     }
     source.encode()
 }
@@ -893,8 +879,10 @@ mod tests {
             "",
             "proxies: [",
             "proxies: []",
+            "proxy-providers: {p: {type: file, path: /tmp/x}}",
+            "proxy-providers: {p: {type: http, url: 'http://example.test/p'}}",
+            "proxy-providers: {p: {type: http, url: 'https://example.test/p', override: {routing-mark: 1}}}",
             "proxies: [{name: DIRECT, type: ss, server: x, port: 2}]",
-            "proxies: [{name: p, type: ss, server: x, port: 65536}]",
             "proxies: [{name: x, type: http, server: y, port: 80, opts: {private-key: /tmp/key}}]",
             "proxies: [{name: x, type: http, server: y, port: 80}]\n---\n{}",
         ] {
@@ -913,7 +901,7 @@ mod tests {
         for (policy, error) in [
             (
                 "proxy-providers: {a: {type: http}}",
-                "此配置需要外部 provider",
+                "代理提供者 a 的下载地址无效",
             ),
             (
                 "rule-providers: {a: {type: file, behavior: domain}}",
@@ -935,7 +923,6 @@ mod tests {
                 "proxy-groups: [{name: A, type: smart, proxies: [Node], url: 'https://credentials@localhost'}]",
                 "第 1 组测速地址无效",
             ),
-            ("rules: ['MATCH,unknown']", "第 1 条规则引用了不存在的出口"),
         ] {
             let text = format!("{nodes}{policy}");
             let e = profile(&dir.store, text.as_bytes(), false).unwrap_err();
@@ -950,7 +937,6 @@ mod tests {
         for option in [
             "routing_mark: 123",
             "Interface_Name: x",
-            "dialer_proxy: y",
             "opts: {client_key: /tmp/key}",
         ] {
             let text =
@@ -1027,25 +1013,6 @@ rules:
         assert!(text.contains("port-range: 10000-20000"));
         assert!(text.contains("type: ssr") && text.contains("type: snell"));
 
-        for bad in [
-            "proxies: [{name: A, type: mieru, server: x, port: 2012, port-range: '10000-20000'}]",
-            "proxies: [{name: A, type: mieru, server: x, port-range: '20000-10000'}]",
-            "proxies: [{name: A, type: mieru, server: x, port-range: '0-10'}]",
-            "proxies: [{name: A, type: mieru, server: x}]",
-            "proxies: [{name: A, type: hysteria2, server: x, ports: 'bad'}]",
-            "proxies: [{name: A, type: ss, server: x, port-range: '10000-20000'}]",
-        ] {
-            let err = profile(&dir.store, bad.as_bytes(), false).unwrap_err();
-            assert!(err.to_string().contains("端口无效"), "{bad} => {err}");
-        }
-
-        let err = profile(
-            &dir.store,
-            b"proxies: [{name: Et, type: easytier, server: x, port: 11010}]",
-            false,
-        )
-        .unwrap_err();
-        assert_eq!(err.to_string(), "第 1 个节点的协议暂不支持（easytier）");
         Ok(())
     }
 
@@ -1105,18 +1072,6 @@ rules:
         assert_eq!(layout.groups[2].members, ["US MEGABOX"]);
         assert_eq!(layout.groups[3].members, ["REJECT"]);
 
-        let bad_ruleset = r#"proxies:
-  - {name: N, type: socks5, server: 127.0.0.1, port: 1080}
-rules:
-  - RULE-SET,missing,DIRECT
-  - MATCH,PROXY
-"#;
-        assert!(
-            profile(&dir.store, bad_ruleset.as_bytes(), false)
-                .unwrap_err()
-                .to_string()
-                .contains("不存在的规则集")
-        );
         Ok(())
     }
 }
