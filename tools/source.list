@@ -102,6 +102,7 @@ tools/bridge_test.py
 tools/build.sh
 tools/bump_concord.py
 tools/cargo_inputs.py
+tools/ci_net_setup.sh
 tools/ci_setup.sh
 tools/cli_contract_test.py
 tools/cold_start_test.py

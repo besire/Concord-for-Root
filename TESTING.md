@@ -4,7 +4,7 @@
 
 从发布页下载同一版本的 `-source.zip` 和 `SHA256SUMS`，先核对摘要再解压。源码包包含控制器、模块、构建脚本和经校验的 `work/src.tgz`、`work/geoip.metadb`、`work/GeoSite.dat`。GitHub 自动生成的源码快照不含这三项，联网准备时由 `tools/ci_setup.sh` 下载并按 [sources.lock.json](sources.lock.json) 校验 SHA-256。
 
-当前安装 ZIP 有 17 个条目，源码 ZIP 有 164 个条目。地理数据来自 [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat/tree/041e1cb664ed8df4f91f9c329d07face2565a1ec)，其 [GPL-3.0 许可证](https://github.com/MetaCubeX/meta-rules-dat/blob/1c2632157e3aa3e80c66d0ac74a9bc620a61e18d/LICENSE) 与根目录 `LICENSE` 字节相同，安装包内另存为 `licenses/meta-rules-dat/LICENSE`。
+当前安装 ZIP 有 17 个条目，源码 ZIP 有 165 个条目。地理数据来自 [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat/tree/041e1cb664ed8df4f91f9c329d07face2565a1ec)，其 [GPL-3.0 许可证](https://github.com/MetaCubeX/meta-rules-dat/blob/1c2632157e3aa3e80c66d0ac74a9bc620a61e18d/LICENSE) 与根目录 `LICENSE` 字节相同，安装包内另存为 `licenses/meta-rules-dat/LICENSE`。
 
 在 Ubuntu 24.04 上准备 Rust、Android NDK、Clang 和 Cargo 依赖。GitHub 托管环境的联网准备步骤见 [ci_setup.sh](tools/ci_setup.sh)，需要已安装的 rustup、jq、Android SDK 命令行工具和已接受的 SDK 许可。脚本通过 SDK Manager 安装锁定版本的 NDK，并为两个 Cargo 工程按锁文件获取依赖。准备完成后在源码根目录执行以下离线构建。
 
@@ -16,7 +16,7 @@ python3 -B tools/release_guard.py
 
 项目按 GPL-3.0-or-later 发布，见 [LICENSE](LICENSE)。本项目在 2026-12-29 的 alpha.9 版本中对 Concord v0.1.1+3 禁用可选 tsnet 构建和加载，具体修改见 [prepare_core.py](tools/prepare_core.py)。原始归档保留上游声明和可选组件源码，这些组件中的 Go 文件不参与编译。安装包内的 `licenses/concord/` 包含许可证、上游第三方声明和 Android 构建依赖的许可附录。
 
-提交或拉取请求会运行构建、控制器契约和 Chromium 界面测试。发布时推送与 `module/module.prop` 版本一致的 `v` 标签，或在 Release 工作流手动选择已有标签。发布会同时提供安装 ZIP、对应源码 ZIP、离线预览、构建记录和校验清单。
+提交或拉取请求会触发构建、控制器契约、下列七项双后端模块测试和 Chromium 界面测试。发布时推送与 `module/module.prop` 版本一致的 `v` 标签，或在 Release 工作流手动选择已有标签。发布会同时提供安装 ZIP、对应源码 ZIP、离线预览、构建记录和校验清单。
 
 ## alpha.8 首次安装
 
@@ -42,7 +42,7 @@ python3 -B tools/release_guard.py
 
 ## 本版复测
 
-使用 Linux 文件系统中的空目录、Rust 1.100.0、NDK r28c 及预置的离线缓存。按 [构建说明](README.md) 放置锁定的原始源码归档 `work/src.tgz`，在独立网络命名空间内执行，保持 Python 断言开启。控制器测试使用本轮生成的 `work/concord-linux`。
+使用 Linux 文件系统中的空目录、Rust 1.100.0、NDK r28c 及预置的离线缓存。按上文准备锁定的源码归档和两份地理数据，在独立网络命名空间内执行，保持 Python 断言开启。控制器测试使用本轮生成的 `work/concord-linux`。
 
 ```bash
 set -eu
@@ -57,16 +57,16 @@ do
 done
 ```
 
-测试机预置 AOSP 运行库、BusyBox、QEMU 与 xtables 缓存后执行 `bridge_test.py`、`arm_smoke.py`、`module_test.py`、`android_trust_test.py`、`loader_test.py`。缓存准备脚本为 `tools/runtime.sh`、`tools/net_deps.sh`、`tools/qemu_net.sh`。
+Ubuntu 24.04 上，以普通用户在联网环境执行 `bash tools/ci_net_setup.sh`。它下载 AOSP 运行库、BusyBox、PRoot、QEMU、xtables 和编译依赖，调用 `tools/runtime.sh`、`tools/net_deps.sh`、`tools/qemu_net.sh` 按固定 SHA-256 或本地 APT 索引摘要校验，再提取并编译测试用 QEMU。缓存也供 `bridge_test.py`、`arm_smoke.py`、`android_trust_test.py`、`loader_test.py` 使用。
 
-仅在隔离的 WSL 网络空间中以 root 运行下列测试。将 `CFR_BUILD` 指向普通用户持有的测试缓存。每个入口会再建立单独的用户、网络、挂载和 PID 命名空间，检查映射和仅有回环接口后才创建测试网络。无需访问宿主网络或实际设备。
+仅在隔离的网络命名空间中以 root 运行下列测试。将 `CFR_BUILD` 指向普通用户持有的测试缓存。每个入口会再建立单独的用户、网络、挂载和 PID 命名空间。需要独立的 binfmt_misc、veth、TPROXY 和 IPv4/IPv6 策略路由。测试根目录内没有 modprobe，运行前须确保内核已提供两种协议族的 legacy 表，见 [CI](.github/workflows/ci.yml)。无需访问宿主网络或实际设备。
 
 ```bash
 set -eu
 for backend in nft legacy
 do
   export CFR_XTABLES="$backend"
-  for t in subscription_module_test network_test protection_test recovery_test recovery_fixed_test recovery_reap_test
+  for t in module_test subscription_module_test network_test protection_test recovery_test recovery_fixed_test recovery_reap_test
   do
     python3 -B -u "tools/$t.py"
   done
