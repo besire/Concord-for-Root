@@ -60,7 +60,19 @@ impl Drop for Origin {
 #[test]
 fn local_https() -> Result<()> {
     let origin = Origin::start()?;
-    assert!(fetch(&format!("{}/ok", origin.base), "").is_err());
+    assert_eq!(
+        fetch(&format!("{}/ok", origin.base), "")
+            .unwrap_err()
+            .to_string(),
+        CERT_FAILED
+    );
+    let url = parse(&origin.base, None)?;
+    assert_eq!(
+        download(url, "", Instant::now(), origin.tls.clone())
+            .unwrap_err()
+            .to_string(),
+        CONNECT_FAILED
+    );
     for path in ["/redirect", "/ok"] {
         assert_eq!(origin.read(path)?, b"valid data");
     }

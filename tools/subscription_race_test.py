@@ -12,7 +12,7 @@ import time
 
 from ctl_fixture import LOOPBACK, controller, core_pid, file_snapshot, offline
 from smoke import nodes
-from subscription_cli_test import DOWNLOAD, Subscription, endpoint, trust
+from subscription_cli_test import CONNECT_FAILED, Subscription, endpoint, trust
 
 STALE = "状态已变化，本次更新已取消"
 
@@ -216,7 +216,7 @@ def via(ctl, server, url):
     rule = {"type": "IP-CIDR", "value": "127.0.0.0/8", "target": "REJECT"}
     ctl("override", dict(id=key, revision=q["revision"], custom=[rule]))
     saved = snapshot(ctl)
-    ctl("sync", {"id": key}, error=DOWNLOAD)
+    ctl("sync", {"id": key}, error=CONNECT_FAILED)
     assert snapshot(ctl) == saved and len(server.requests) == 2
     ctl("edit", {"id": key, "name": "直连更新", "viaCurrent": False})
     ctl("sync", {"id": key})

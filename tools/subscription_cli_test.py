@@ -21,6 +21,8 @@ from smoke import ROOT, nodes
 
 TOKEN = "test-only-query-value"
 DOWNLOAD = "下载失败，请检查网络或导入本地文件"
+CONNECT_FAILED = "订阅连接失败或超时，请切换网络或更换代理节点后重试"
+CERT_FAILED = "订阅证书验证失败，请检查系统时间，时间正确时请联系订阅提供方"
 QUOTA = "upload=12; Download=34; total=567; expire=1999888777; upload=-5; total=9007199254740992"
 
 
@@ -148,7 +150,10 @@ def transport(ctl, server, base):
     def fetch(path, error=None):
         return ctl("fetch", base + path + "?key=" + TOKEN, error=error)
 
-    fetch("/untrusted", DOWNLOAD)
+    ctl("fetch", "https://private-sub.invalid/" + TOKEN,
+        error="订阅域名解析失败，请检查地址拼写或更换 DNS")
+    ctl("fetch", "https://127.0.0.1:1/" + TOKEN, error=CONNECT_FAILED)
+    fetch("/untrusted", CERT_FAILED)
     assert not server.requests
     trust(ctl)
     for path in ("/downgrade", "/userinfo", "/hop/5"):
@@ -176,7 +181,7 @@ def transport(ctl, server, base):
     assert len(fetch("/limit")["profiles"]) == 2
     assert all(ua == "Clash.Meta" for _, ua in server.requests)
     print(
-        "PASS untrusted TLS, redirects 4/5, downgrade, user info, HTTP errors and inflated size"
+        "PASS DNS and connection failures, untrusted TLS, redirects 4/5, downgrade, user info, HTTP errors and inflated size"
     )
 
 
