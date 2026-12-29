@@ -107,11 +107,13 @@ const mockKSU = (() => {
     resume: true,
     autoRestart: false,
     privateProxy: false,
-    disconnect: false,
+    disconnect: true,
     timeout: 2200,
     site: "google",
   };
-  let paused = false,
+  const wifi = '家里, "客厅" 5G';
+  let wifiPaused = false,
+    paused = false,
     closed = new Set(),
     rulesBack = null;
   const customRules = new Map();
@@ -184,6 +186,7 @@ const mockKSU = (() => {
       configured: !!active,
       settings,
       paused,
+      wifiPaused,
       address: "127.0.0.1:" + settings.ports.mixed,
       connectionCount: live ? 3 - closed.size : 0,
       enabled: live,
@@ -194,7 +197,8 @@ const mockKSU = (() => {
       entry,
       outbound: live ? outbound : undefined,
       planned: !live && active ? { name: outbound } : undefined,
-      access,
+      access: { ...access, wifiPause: undefined },
+      wifiConfigured: !!access.wifiPause?.length,
       profiles: profiles.map((p) => ({
         ...p,
         overrides: (customRules.get(p.id) || []).length,
@@ -251,6 +255,7 @@ const mockKSU = (() => {
         groups,
         order: Object.keys(groups),
         types,
+        delays: live ? { [nodes[0]]: 42 } : {},
         revision: groupRevision(),
       });
     const ms = (name) => 32 + (nodes.indexOf(name) + 1) * 13;
@@ -264,6 +269,8 @@ const mockKSU = (() => {
           }),
         470,
       );
+    if (action === "wifi-list") return reply({ names: access.wifiPause || [] });
+    if (action === "wifi-current") return reply({ name: wifi });
     if (action === "history") return reply({ events });
     if (action === "clear-history") {
       events = [];
@@ -395,7 +402,8 @@ const mockKSU = (() => {
     }
     if (action === "pause") paused = true;
     if (["restore", "resume", "start", "stop", "restart"].includes(action))
-      paused = false;
+      paused = wifiPaused = ["start", "restart"].includes(action) &&
+        access.network === "apps" && !!access.wifiPause?.includes(wifi);
     if (action === "disconnect") {
       const q = JSON.parse(data);
       if (q.all) closed = new Set(["1", "2", "3"]);
@@ -470,8 +478,8 @@ const mockKSU = (() => {
       const { group, name, revision } = JSON.parse(data);
       if (revision !== groupRevision() || !groups[group]?.all.includes(name))
         return reply({ error: "配置、选择或服务状态已变化，请刷新后重试" });
-      if (live && settings.disconnect && groups[group].now !== name)
-        closed = new Set(["1", "2", "3"]);
+      if (live && settings.disconnect && groups[group].now !== name && snapshot().entry === group)
+        closed.add("1").add("2");
       groups[group].now = name;
       pickRevision++;
     }

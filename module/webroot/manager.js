@@ -41,7 +41,7 @@ const manager = (() => {
     resume: true,
     autoRestart: false,
     privateProxy: false,
-    disconnect: false,
+    disconnect: true,
     timeout: 2200,
     site: "google",
   };
@@ -827,7 +827,7 @@ const manager = (() => {
       const restart = action === "restart";
       return sheet(restart ? "重启服务？" : "重建转发规则？", [
         restart
-          ? "当前连接会断开，启动后恢复已保存的代理范围。"
+          ? "当前连接会断开。重启后按已保存的范围接管，若连上名单中的 Wi-Fi 则自动暂停。"
           : state.protection
             ? "重新核对已安装应用和网络规则。期间维持异常阻断，部分连接可能中断。"
             : "重新核对已安装应用和网络规则，期间流量可能临时直连。",

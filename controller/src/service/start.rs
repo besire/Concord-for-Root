@@ -88,8 +88,13 @@ impl Controller {
             plan.network != "loopback" || !self.opts.private_proxy,
             "仅本机代理与私有认证冲突，请检查设置"
         );
-        let target = self.resolve(&plan)?;
-        let started = if self.pid().is_none() {
+        let mut target = self.resolve(&plan)?;
+        let fresh = self.pid().is_none();
+        let wifi = fresh && !target.is_empty() && plan.matched_wifi().is_some();
+        if wifi {
+            target = Target::default();
+        }
+        let started = if fresh {
             let base = self.store.read(ACTIVE)?;
             let bytes = if target.is_empty() {
                 base
@@ -119,7 +124,11 @@ impl Controller {
             if let Some(child) = started {
                 reap_failed(child);
             }
-        })
+        })?;
+        if wifi {
+            self.store.save(PAUSED, WIFI_PAUSE)?;
+        }
+        Ok(())
     }
 
     pub(super) fn activate_scope(

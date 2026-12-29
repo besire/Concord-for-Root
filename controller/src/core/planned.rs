@@ -155,6 +155,7 @@ impl Controller {
                     kind: kind.into(),
                     hidden: group.hidden,
                     fixed: (manual(group) && group.kind != "select").then(|| now.into()),
+                    history: Vec::new(),
                 },
             );
         }

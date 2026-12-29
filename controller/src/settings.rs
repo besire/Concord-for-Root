@@ -143,6 +143,7 @@ impl Preferences {
     pub fn defaults() -> Self {
         Self {
             resume: true,
+            disconnect: true,
             timeout: 2200,
             site: "google".into(),
             doh_domestic: domestic(),
@@ -165,10 +166,7 @@ impl Preferences {
 
     pub fn load(store: &Store) -> Result<Self> {
         let read = || {
-            let mut defaults = Self::defaults();
-            if crate::network::read_access(store).is_ok_and(|p| p.dns == "device") {
-                defaults.engine.override_destination = false;
-            }
+            let defaults = Self::defaults();
             match store.optional(SETTINGS)? {
                 Some(data) => defaults.decode(&data),
                 None => Ok(defaults),

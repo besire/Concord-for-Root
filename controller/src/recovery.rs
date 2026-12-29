@@ -13,6 +13,7 @@ pub const LEASE: &str = "recovering.json";
 pub const BUDGET: &str = "recoveries.json";
 pub const ENABLED: &str = "enabled";
 pub const PAUSED: &str = "paused";
+pub const WIFI_PAUSE: &[u8] = b"wifi";
 pub const INTERRUPTED: &str = "interrupted";
 pub const FAULT: &str = "fault";
 pub const SUPERVISOR_LOCK: &str = "supervisor.lock";

@@ -520,7 +520,7 @@
             ><button
               class="row"
               data-page="network"
-              data-match="DNS IPv4 IPv6 TProxy 透明代理 接管 系统解析 hosts 域名映射 备用 上游 异常阻断 断网保护 防泄漏 防绕过 白名单 kill switch"
+              data-match="DNS IPv4 IPv6 TProxy 透明代理 接管 系统解析 Wi-Fi WiFi 名称 自动暂停 hosts 域名映射 备用 上游 异常阻断 断网保护 防泄漏 防绕过 白名单 kill switch"
             >
               <span class="emblem"
                 ><svg aria-hidden="true"><use href="#world" /></svg></span
@@ -681,7 +681,7 @@
       <section hidden id="backup">
         <div class="surface form">
           <h2>备份设置</h2>
-          <p>导出模块设置、应用名单、每份配置的名称和本地规则。不含订阅地址、节点、密码和控制密钥。</p>
+          <p>导出模块设置、应用名单、自动暂停的 Wi-Fi 名称、每份配置的名称和本地规则。不含订阅地址、节点、密码和控制密钥。</p>
           <p>JSON 文件保存在 /sdcard/Download/，其中包含应用包名和自定义域名，请妥善保管。</p>
           <button id="exportBackup" class="primary">导出 JSON</button>
           <p id="backupResult" role="status" hidden></p>
@@ -763,7 +763,7 @@
           </button>
         </div>
         <p>
-          重载会重新读取本机配置。重启会中断已有连接。暂停接管时保留本机代理端口，重启后恢复接管。
+          重载会重新读取本机配置。暂停接管时保留本机代理端口。重启会断开连接，结束手动暂停，并重新检查 Wi-Fi 名单。
         </p>
       </section>
       <section hidden id="filters">
@@ -985,7 +985,7 @@
           >
             <span class="desc"
               ><b>切换节点时断开连接</b
-              ><small>手动更换节点后关闭核心内所有现有连接。</small></span
+              ><small>只断开经过该策略组的旧连接，其他连接保持不变。</small></span
             ><span class="toggleTrack" aria-hidden="true"></span>
           </button>
         </div>
@@ -1474,6 +1474,13 @@
             <p>核心退出后保持阻断。暂停、停止服务或卸载模块会解除阻断。</p>
           </div>
         </div>
+        <div id="wifiForm" class="surface form">
+          <h2><label for="wifiPause">按 Wi-Fi 名称暂停接管</label></h2>
+          <p id="wifiHint">每行一个名称。连上后允许直连，离开后自动恢复，核心保持运行。保存后在下次网络变化或启动时检查。</p>
+          <textarea id="wifiPause" rows="2" spellcheck="false" autocomplete="off"></textarea>
+          <button id="addWifi" class="tonal">加入当前 Wi-Fi</button>
+          <p id="wifiConflict" hidden>请先关闭异常阻断，再设置自动暂停。</p>
+        </div>
         <div id="dnsForm" class="surface form">
           <h2>
             <svg><use href="#branch" /></svg>设备 DNS
@@ -1487,7 +1494,7 @@
           <div id="extraDNS" class="stack" hidden>
             <label for="dohDomestic">国内 DoH · 直连与节点域名解析</label>
             <textarea id="dohDomestic" rows="2" spellcheck="false"></textarea>
-            <label for="dohForeign">国外 DoH · 经代理解析</label>
+            <label for="dohForeign">国外 DoH · 经代理解析，直连模式只用国内上游</label>
             <textarea id="dohForeign" rows="2" spellcheck="false"></textarea>
             <p>每行一个 HTTPS 地址，主机须为 IP，不含 #。国内、国外各保留至少一个。</p>
             <label for="localHosts">本地域名映射 · Hosts</label

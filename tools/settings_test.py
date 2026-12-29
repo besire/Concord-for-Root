@@ -35,7 +35,7 @@ def suite(folder):
             s.sendall(b"?")
             return int(s.recv(20))
 
-    def held(close):
+    def held(close, keep=False):
         with (
             socket.socket() as upstream,
             socket.create_connection(("127.0.0.1", 28961), 3) as client,
@@ -58,6 +58,11 @@ def suite(folder):
                 assert rows and rows[0]["id"].isdigit(), rows
                 ctl("disconnect", {"id": "1/../../configs"}, True)
                 close(rows[0]["id"])
+                if keep:
+                    assert "PROXY" not in rows[0]["chains"]
+                    client.sendall(b"still direct")
+                    assert peer.recv(12, socket.MSG_WAITALL) == b"still direct"
+                    return
                 try:
                     assert client.recv(1) == b""
                 except ConnectionResetError:
@@ -154,7 +159,7 @@ def suite(folder):
         )
         held(lambda ident: ctl("disconnect", {"id": ident}))
         held(lambda ident: ctl("disconnect", {"all": True}))
-        held(lambda ident: ctl("choose", {"group": "PROXY", "name": "B"}))
+        held(lambda ident: ctl("choose", {"group": "PROXY", "name": "B"}), keep=True)
         assert "logs" in ctl("log-tail")
         assert ctl("restart")["running"] and pid() != initial
         current = pid()
@@ -172,7 +177,7 @@ def suite(folder):
         assert all(set(x) == {"at", "action", "ok"} for x in events)
         assert not ctl("clear-history")["events"] and not ctl("history")["events"]
         print(
-            "PASS close single/all/on-switch, log sampling, restart, boot preference, history minimization and clearing"
+            "PASS close single/all, preserve direct flow on switch, log sampling, restart, boot preference, history minimization and clearing"
         )
         # Filtered offsets count matches, while the displayed row numbers
         # must continue to refer to the original subscription.

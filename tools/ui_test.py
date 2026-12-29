@@ -156,8 +156,9 @@ def main_path(browser):
     nav(p, "proxy")
     assert content(p, "groupTabs") == "PROXY"
     assert p.locator(".node").count() == 8
+    assert p.locator(".latency").first.inner_text() == "42 ms"
     click(p, "#testGroup")
-    p.locator('.latency:has-text("ms")').first.wait_for()
+    p.locator('.latency:has-text("45 ms")').first.wait_for()
     click(p, "#sort")
     button(p, "按延迟排序")
     p.fill("#nodeSearch", "东京")
@@ -935,6 +936,34 @@ def protection_path(browser):
     )
 
 
+def wifi_pause(browser):
+    p = open_page(browser, 320, "dark")
+    nav(p, "tools")
+    click(p, "#tools [data-page=network]")
+    click(p, "#addWifi")
+    name = '家里, "客厅" 5G'
+    assert p.input_value("#wifiPause") == name
+    click(p, "#protect")
+    assert "清空 Wi-Fi 名单" in content(p, "options")
+    button(p, "取消")
+    click(p, "#save")
+    click(p, "#tools [data-page=apps]")
+    click(p, ".appItem")
+    click(p, "#save")
+    click(p, "#tools [data-page=network]")
+    assert p.input_value("#wifiPause") == name
+    click(p, "#backBtn")
+    nav(p, "overview")
+    click(p, "#homeControls [data-action=restart]")
+    button(p, "重启")
+    assert content(p, "state") == "因 Wi-Fi 名称已暂停"
+    assert name not in p.evaluate("JSON.stringify(state)")
+    click(p, "#homeControls [data-action=suspend]")
+    assert content(p, "state") == "运行中"
+    p.close()
+    print("PASS Wi-Fi list, conflict, private snapshot and manual resume")
+
+
 def responsive(browser):
     for width, theme, scale in [
         (320, "dark", 100),
@@ -1008,4 +1037,5 @@ if __name__ == "__main__":
             background(browser)
             manager_path(browser)
             protection_path(browser)
+            wifi_pause(browser)
             responsive(browser)
