@@ -159,7 +159,16 @@ impl Bypass {
             rules.push("-o wlan+".into());
         }
         if self.no_mobile {
-            rules.extend(["-o rmnet+", "-o ccmni+", "-o pdp+", "-o wwan+"].map(String::from));
+            rules.extend(
+                [
+                    "-o rmnet+",
+                    "-o v4-rmnet+",
+                    "-o ccmni+",
+                    "-o pdp+",
+                    "-o wwan+",
+                ]
+                .map(String::from),
+            );
         }
         for (ip, bits) in self.cidrs.split_whitespace().filter_map(prefix) {
             if ip.is_ipv6() == v6 {

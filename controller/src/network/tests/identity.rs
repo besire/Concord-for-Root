@@ -187,6 +187,15 @@ fn whole_user_ranges_follow_shared_uid_exceptions() -> anyhow::Result<()> {
 }
 
 #[test]
+fn mobile_bypass_includes_clat_interfaces() {
+    let filter = Bypass {
+        no_mobile: true,
+        ..Default::default()
+    };
+    assert!(filter.selectors(false).iter().any(|s| s == "-o v4-rmnet+"));
+}
+
+#[test]
 fn filters_validate_canonical_networks_and_host_names() {
     for text in [
         "0.0.0.0/0",
