@@ -6,7 +6,7 @@
 
 [![Platform](https://img.shields.io/badge/Android-arm64%20%7C%20API%2024%2B-3DDC84?logo=android&logoColor=white)](#环境要求与已知边界)
 [![Root](https://img.shields.io/badge/Root-KernelSU%20%7C%20Magisk%20%7C%20APatch-0A66C2)](#快速开始)
-[![Version](https://img.shields.io/badge/Release-0.1.0--alpha.9-orange)](#快速开始)
+[![Version](https://img.shields.io/badge/Release-0.2.0--beta.1-orange)](#快速开始)
 [![License](https://img.shields.io/badge/License-GPL--3.0--or--later-blue)](LICENSE)
 
 [界面预览](#界面预览) · [核心亮点](#核心亮点) · [快速开始](#快速开始) · [数据面架构](#数据面架构) · [从源码构建](#从源码构建) · [已知边界](#环境要求与已知边界)
@@ -18,7 +18,9 @@
 **Concord for Root** 可通过 KernelSU / SukiSU、Magisk 或 APatch 管理器安装。一个 ZIP 内含 [Concord](https://github.com/concord-net/concord) 代理核心、Rust 控制器 `ctl`、离线 WebUI 和地理分流数据。首次安装默认关闭。
 
 > [!NOTE]
-> 当前处于 **`alpha` 公开测试阶段**。已在 Android 17（Linux 6.12 / HyperOS / SukiSU Ultra）完成全链路真机闭环验收（双栈 TPROXY 数据 + DNS、纯 5G IPv6、小米双开多用户、开机自启与 `netd` 重启秒级自愈）；跨机型与更多 ROM 适配正在持续推进，欢迎提 Issue 反馈设备环境。
+> 当前处于 **`beta` 公开测试阶段**。本版[更新日志](CHANGELOG.md)所列的新接管规则和开机流程尚未经过真机验证。
+>
+> 已在 Android 17（Linux 6.12 / HyperOS / SukiSU Ultra）完成全链路真机闭环验收（双栈 TPROXY 数据 + DNS、纯 5G IPv6、小米双开多用户、开机自启与 `netd` 重启秒级自愈）；跨机型与更多 ROM 适配正在持续推进，欢迎提 Issue 反馈设备环境。
 
 ## 界面预览
 

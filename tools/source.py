@@ -24,6 +24,7 @@ def candidates():
     for name in [
         ".gitattributes",
         ".gitignore",
+        "CHANGELOG.md",
         "LICENSE",
         "PLAN.md",
         "README.md",
