@@ -184,6 +184,19 @@ def test(d):
         assert core_pid(home) != original
         print("PASS explicit disable, pause, resume and restart")
 
+        for name in ("disable", "remove"):
+            marker = d / mod.relative_to("/") / name
+            marker.touch()
+            wait_until(lambda: not (home / "control.sock").exists())
+            state = run("status")
+            assert state["enabled"] and not state["running"]
+            assert "capture" not in state and "protection" not in state
+            assert snapshot() == before
+            marker.unlink()
+            assert not run("status")["running"]
+            assert run("start")["protection"]["count"] == 1
+        print("PASS live disable and removal release all rules and retain boot intent")
+
         send("import", nodes)
         send("choose", json.dumps(dict(group="PROXY", name="B")))
         for target in ("core", "supervisor"):

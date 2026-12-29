@@ -8,7 +8,7 @@ use crate::{
 };
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::net::UnixListener;
 use std::process::Child;
 use std::time::{Duration, Instant};
@@ -52,11 +52,30 @@ fn eligible(last: Option<Instant>, current: Instant) -> bool {
 }
 
 impl Controller {
+    fn watch_module(&self) -> io::Result<File> {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = self.module_dir().ok_or(io::ErrorKind::InvalidInput)?;
+        let path = std::ffi::CString::new(dir.as_os_str().as_bytes())?;
+        // SAFETY: the new descriptor is owned by File and path is NUL-terminated.
+        unsafe {
+            let fd = libc::inotify_init1(libc::IN_CLOEXEC);
+            if fd < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let file = File::from_raw_fd(fd);
+            if libc::inotify_add_watch(fd, path.as_ptr(), libc::IN_CREATE | libc::IN_MOVED_TO) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(file)
+        }
+    }
+
     pub fn supervise(&self) -> anyhow::Result<()> {
         super::detach_cgroups();
         let Some(lock) = self.store.try_lock(SUPERVISOR_LOCK)? else {
             return Ok(());
         };
+        let mut module = self.watch_module()?;
         let mut signals = Signals::install()?;
         let mut watch = Some(Guardian::arm(self, &lock).inspect_err(|_| {
             if let Ok(writer) = self.writer() {
@@ -75,7 +94,14 @@ impl Controller {
                 }
             })?;
             let _ = self.store.save_json("started", &now());
-            reason = self.monitor(&listener, &lock, &mut signals, &mut child, &mut watch);
+            reason = self.monitor(
+                &listener,
+                &lock,
+                &mut signals,
+                &mut child,
+                &mut watch,
+                &mut module,
+            );
             let _ = self.store.remove("started");
             Ok(())
         })();
@@ -93,6 +119,7 @@ impl Controller {
         signals: &mut Signals,
         core: &mut Child,
         watch: &mut Option<Guardian>,
+        module: &mut File,
     ) -> u8 {
         #[cfg(target_os = "android")]
         self.watch_routes();
@@ -100,10 +127,20 @@ impl Controller {
         let mut fds = [
             poll(signals.fd(), libc::POLLIN),
             poll(listener.as_raw_fd(), libc::POLLIN),
+            poll(module.as_raw_fd(), libc::POLLIN),
         ];
+        let mut disabled = self.module_disabled();
         let reason = loop {
+            if disabled {
+                break b'x';
+            }
             if wait(&mut fds, None).is_err() {
                 break b's';
+            }
+            if fds[2].revents != 0 {
+                let _ = module.read(&mut [0; 4096]);
+                disabled = self.module_disabled();
+                continue;
             }
             if fds[0].revents != 0 {
                 let stop = signals.consume().unwrap_or(true);
@@ -138,6 +175,10 @@ impl Controller {
         };
         if let Ok(writer) = self.writer() {
             let _ = writer.cleanup_after_crash();
+            if disabled {
+                let _ =
+                    crate::network::release_protection(&self.store, &crate::network::system_run);
+            }
         }
         terminate(core, signals);
         reason
@@ -204,12 +245,13 @@ fn route_delay(failures: usize) -> Option<Duration> {
 
 #[cfg(any(target_os = "android", test))]
 fn check_routes(
-    store: &crate::store::Store,
+    ctl: &Controller,
     lost: &mut Option<crate::network::Target>,
     run: &crate::network::NetRun<'_>,
 ) -> anyhow::Result<bool> {
     use crate::{network, recovery::PAUSED};
-    if store.exists(PAUSED) {
+    let store = &ctl.store;
+    if store.exists(PAUSED) || ctl.module_disabled() {
         *lost = None;
         return Ok(false);
     }
@@ -244,6 +286,28 @@ fn check_routes(
 mod tests {
     use super::*;
     use crate::store::TestDir;
+    #[test]
+    fn module_watch_wakes_on_create_and_rename() -> anyhow::Result<()> {
+        let dir = TestDir::new();
+        let store = &dir.store;
+        let ctl = Controller::new(store.clone(), store.path("bin/ctl"));
+        let mut module = ctl.watch_module()?;
+        let mut fds = [poll(module.as_raw_fd(), libc::POLLIN)];
+        std::fs::write(store.path("disable"), b"")?;
+        assert!(wait(&mut fds, Some(Duration::from_secs(1)))?);
+        assert!(module.read(&mut [0; 4096])? > 0);
+        assert!(ctl.module_disabled());
+        store.rename("disable", "remove")?;
+        assert!(wait(&mut fds, Some(Duration::from_secs(1)))?);
+        assert!(ctl.module_disabled());
+        let mut retry = Some(crate::network::Target::default());
+        assert!(!check_routes(&ctl, &mut retry, &|_, _| panic!("disabled"))?);
+        assert!(retry.is_none());
+        store.remove("remove")?;
+        assert!(!ctl.module_disabled());
+        Ok(())
+    }
+
     #[test]
     fn route_overflow_and_bounded_retries() {
         assert!(route_event(Err(io::Error::from_raw_os_error(
@@ -399,12 +463,13 @@ mod tests {
             }
         };
 
-        assert!(check_routes(&dir.store, &mut None, &run)?);
+        let ctl = Controller::new(dir.store.clone(), dir.store.path("bin/ctl"));
+        assert!(check_routes(&ctl, &mut None, &run)?);
         let fresh = read_session(&dir.store)?.expect("fresh session saved");
         assert!(fresh.ready);
         assert_ne!(fresh.id, "deadbeef");
         assert!(!dir.store.exists(INTERRUPTED));
-        assert!(!check_routes(&dir.store, &mut None, &run)?);
+        assert!(!check_routes(&ctl, &mut None, &run)?);
         assert_eq!(read_session(&dir.store)?.unwrap().id, fresh.id);
         Ok(())
     }
@@ -416,7 +481,6 @@ impl Controller {
     // never polling periodically. The monitor stays responsive to control.sock.
     fn watch_routes(&self) {
         use crate::{network, recovery::NETWORK_LOCK, settings::Preferences};
-        use std::os::fd::FromRawFd;
         const ROUTE_GROUPS: u32 = 0x10 | 0x80 | 0x100 | 0x40000;
         fn drain(fd: std::os::fd::RawFd, buf: &mut [u8]) {
             // SAFETY: valid owned netlink socket and mutable buffer.
@@ -485,7 +549,7 @@ impl Controller {
                         continue;
                     }
                     let result = ctl.store.lock(NETWORK_LOCK).and_then(|_lock| {
-                        check_routes(&ctl.store, &mut lost_target, &network::system_run)
+                        check_routes(&ctl, &mut lost_target, &network::system_run)
                     });
                     let ok = result.is_ok();
                     let repaired = result.unwrap_or(false);
