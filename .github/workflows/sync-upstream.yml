@@ -1,0 +1,209 @@
+name: Sync Upstream Concord
+
+"on":
+  schedule:
+    # Daily check at 03:17 UTC (11:17 UTC+8)
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Optional upstream Concord tag (leave empty for latest release)
+        required: false
+        type: string
+      dry_run:
+        description: Build and verify without pushing to main or publishing a release
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: sync-upstream-concord
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      changed: ${{ steps.query.outputs.changed }}
+      tag: ${{ steps.query.outputs.tag }}
+      commit: ${{ steps.query.outputs.commit }}
+      archive_url: ${{ steps.query.outputs.archive_url }}
+      release_url: ${{ steps.query.outputs.release_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: sources.lock.json
+          persist-credentials: false
+      - name: Check upstream concord-net/concord latest release
+        id: query
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          current=$(jq -er '.concord.tag' sources.lock.json)
+          if [[ -n "$INPUT_TAG" ]]; then
+            rel=$(gh api "repos/concord-net/concord/releases/tags/$INPUT_TAG")
+          else
+            rel=$(gh api repos/concord-net/concord/releases/latest)
+          fi
+          tag=$(jq -er '.tag_name' <<<"$rel")
+          release_url=$(jq -er '.html_url' <<<"$rel")
+          ref=$(gh api "repos/concord-net/concord/git/ref/tags/$tag")
+          obj_type=$(jq -er '.object.type' <<<"$ref")
+          obj_sha=$(jq -er '.object.sha' <<<"$ref")
+          if [[ "$obj_type" == "tag" ]]; then
+            commit=$(gh api "repos/concord-net/concord/git/tags/$obj_sha" --jq '.object.sha')
+          else
+            commit=$obj_sha
+          fi
+          encoded=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$tag")
+          archive_url="https://codeload.github.com/concord-net/concord/tar.gz/refs/tags/$encoded"
+          changed=false
+          if [[ "$tag" != "$current" ]]; then
+            changed=true
+          fi
+          {
+            echo "changed=$changed"
+            echo "tag=$tag"
+            echo "commit=$commit"
+            echo "archive_url=$archive_url"
+            echo "release_url=$release_url"
+          } >> "$GITHUB_OUTPUT"
+          echo "Current: $current | Upstream: $tag ($commit) | Changed: $changed"
+
+  sync:
+    needs: check
+    if: needs.check.outputs.changed == 'true' || inputs.dry_run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      UPSTREAM_TAG: ${{ needs.check.outputs.tag }}
+      UPSTREAM_COMMIT: ${{ needs.check.outputs.commit }}
+      UPSTREAM_ARCHIVE: ${{ needs.check.outputs.archive_url }}
+      UPSTREAM_URL: ${{ needs.check.outputs.release_url }}
+      DRY_RUN: ${{ inputs.dry_run || false }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Provision toolchains
+        run: bash tools/ci_setup.sh --toolchains-only
+      - name: Fetch and prepare new upstream Concord source
+        run: |
+          python3 -B tools/bump_concord.py \
+            --stage core \
+            --tag "$UPSTREAM_TAG" \
+            --commit "$UPSTREAM_COMMIT" \
+            --archive-url "$UPSTREAM_ARCHIVE"
+      - name: Fetch locked Cargo crates
+        run: |
+          set -euo pipefail
+          rust=$(jq -er '.toolchain.rust' sources.lock.json)
+          target=$(jq -er '.toolchain.target' sources.lock.json)
+          export RUSTUP_TOOLCHAIN="$rust" CARGO_NET_OFFLINE=false
+          (cd work/core && cargo fetch --locked --target "$target" --target x86_64-unknown-linux-gnu)
+          (cd controller && cargo fetch --target "$target" --target x86_64-unknown-linux-gnu)
+      - name: Finalize locks and bump module version
+        id: bump
+        run: |
+          set -euo pipefail
+          rust=$(jq -er '.toolchain.rust' sources.lock.json)
+          export RUSTUP_TOOLCHAIN="$rust"
+          flags=()
+          if [[ "${{ needs.check.outputs.changed }}" == "true" ]]; then
+            flags+=(--bump-version)
+          fi
+          out=$(python3 -B tools/bump_concord.py --stage finalize "${flags[@]}")
+          echo "$out"
+          next=$(sed -n 's/^NEXT_VERSION=//p' <<<"$out" | tail -n 1)
+          if [[ -z "$next" ]]; then
+            next=$(sed -n 's/^version=//p' module/module.prop)
+          fi
+          echo "next_version=$next" >> "$GITHUB_OUTPUT"
+      - name: Build and verify release artifacts
+        run: |
+          bash tools/build.sh
+          python3 -B tools/release_guard.py
+          (cd dist && sha256sum -c SHA256SUMS)
+      - name: Linux controller contracts
+        run: |
+          source tools/rust_env.sh
+          export NO_PROXY='*' no_proxy='*'
+          if ! unshare -Urn true; then
+            key=kernel.apparmor_restrict_unprivileged_userns
+            prior=$(sysctl -n "$key")
+            trap 'sudo sysctl -q -w "$key=$prior"' EXIT
+            sudo sysctl -q -w "$key=0"
+          fi
+          for suite in smoke settings_test bridge_test cli_contract_test core_contract_test \
+              profile_contract_test probe_contract_test stream_contract_test planned_choice_test \
+              subscription_cli_test subscription_links_test subscription_race_test; do
+            echo "::group::$suite"
+            unshare -Urn bash -ec 'ip link set lo up; python3 -B -u "tools/$1.py"' _ "$suite"
+            echo "::endgroup::"
+          done
+      - name: Offline WebUI in Chromium
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ui"
+          source "$RUNNER_TEMP/ui/bin/activate"
+          python -m pip install playwright==1.66.1
+          python -m playwright install --with-deps chromium --only-shell
+          python -B tools/ui_test.py
+          python -B tools/ui_subscription_test.py
+      - name: Commit, tag, and publish Pre-release
+        if: needs.check.outputs.changed == 'true' && env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXT_VERSION: ${{ steps.bump.outputs.next_version }}
+        run: |
+          set -euo pipefail
+          tag="v$NEXT_VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sources.lock.json module/module.prop module/webroot/index.html \
+            controller/Cargo.toml controller/Cargo.lock README.md docs/ARCHITECTURE.md
+          git commit -m "chore(core): sync upstream Concord $UPSTREAM_TAG ($tag)" \
+            -m "Automatically synced from concord-net/concord $UPSTREAM_TAG ($UPSTREAM_COMMIT) after passing full build, release_guard, Rust tests, contract suites, and Chromium UI verification."
+          git tag -a "$tag" -m "Concord for Root $NEXT_VERSION (Concord $UPSTREAM_TAG)"
+          git push origin main "$tag"
+          cd dist
+          sha256sum -c SHA256SUMS
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
+            --title "Concord for Root $tag (Concord $UPSTREAM_TAG)" \
+            --notes "$(cat <<EOF
+          Automated upstream sync to **Concord \`$UPSTREAM_TAG\`** (\`$UPSTREAM_COMMIT\`).
+
+          - Upstream release: $UPSTREAM_URL
+          - Verified automatically in GitHub Actions: full Android arm64 + Linux build, \`release_guard.py\`, Rust tests, 12 Linux controller contract suites, and offline Chromium WebUI tests.
+          - License: \`GPL-3.0-or-later\`. Install \`Concord-for-Root-$NEXT_VERSION-arm64.zip\` and verify against \`SHA256SUMS\`.
+          EOF
+          )" \
+            Concord-for-Root-*-arm64.zip Concord-for-Root-*-source.zip \
+            Concord-Preview.html SHA256SUMS build.json
+      - name: Report sync failure via Issue
+        if: failure() && needs.check.outputs.changed == 'true' && env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="[Upstream Sync Failed] Concord $UPSTREAM_TAG"
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          body=$(cat <<EOF
+          Automatic sync to upstream **Concord \`$UPSTREAM_TAG\`** (\`$UPSTREAM_COMMIT\`) failed verification. \`main\` was **not** modified.
+
+          - Upstream release: $UPSTREAM_URL
+          - Failed workflow run: $run_url
+          EOF
+          )
+          if [[ -n "$existing" ]]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi

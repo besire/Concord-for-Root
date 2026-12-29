@@ -1,0 +1,8 @@
+work/
+dist/
+__pycache__/
+node_modules/
+.ruff_cache/
+*.log
+controller/target/
+/controller/.rustls-source

@@ -1,0 +1,19 @@
+name: Build locked Android and Linux artifacts
+description: Fetch verified sources, install toolchains and run the offline release build
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v5
+      with:
+        path: |
+          work/src.tgz
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+        key: cfr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sources.lock.json', 'controller/Cargo.lock') }}
+    - shell: bash
+      run: bash tools/ci_setup.sh
+    - shell: bash
+      run: |
+        bash tools/build.sh
+        python3 -B tools/release_guard.py
+        (cd dist && sha256sum -c SHA256SUMS)

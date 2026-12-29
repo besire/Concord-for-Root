@@ -1,0 +1,1564 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' ksu:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Concord for Root</title>
+    <link rel="stylesheet" href="ui.css" />
+    <script defer src="manager.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
+      <symbol id="power" viewBox="0 0 24 24">
+        <path d="M12 2v10m-5.6-7a9 9 0 1 0 11.2 0" />
+      </symbol>
+      <symbol id="funnel" viewBox="0 0 24 24">
+        <path d="M3 5h18l-7 8v6l-4 2v-8Z" />
+      </symbol>
+      <symbol id="plug" viewBox="0 0 24 24">
+        <path d="M9 3v5m6-5v5M5 8h14m-12 0v4a5 5 0 0 0 10 0V8m-5 9v4" />
+      </symbol>
+      <symbol id="chip" viewBox="0 0 24 24">
+        <rect x="5" y="5" width="14" height="14" rx="3" />
+        <path
+          d="M9 3v2m6-2v2m-6 14v2m6-2v2M3 9h2m-2 6h2m14-6h2m-2 6h2M9 9h6v6H9Z"
+        />
+      </symbol>
+      <symbol id="logs" viewBox="0 0 24 24">
+        <rect x="4" y="3" width="16" height="18" rx="3" />
+        <path d="M8 8h8m-8 4h8m-8 4h5" />
+      </symbol>
+      <symbol id="palette" viewBox="0 0 24 24">
+        <path d="M12 21a9 9 0 1 1 9-9c0 5-6.5 1-7.5 4-1 2 2.5 5-1.5 5Z" />
+        <path d="M7.5 11h.1m2-4h.1m4.5 0h.1m2.5 3h.1" stroke-width="2.8" />
+      </symbol>
+      <symbol id="pauseBars" viewBox="0 0 24 24">
+        <path d="M8 5v14m8-14v14" stroke-width="3" />
+      </symbol>
+      <symbol id="pencil" viewBox="0 0 24 24">
+        <path d="m4 16 12-12 4 4L8 20H4Zm10-10 4 4" />
+      </symbol>
+      <symbol id="upArrow" viewBox="0 0 24 24">
+        <path d="M12 20V4M5 11l7-7 7 7" />
+      </symbol>
+      <symbol id="trash" viewBox="0 0 24 24">
+        <path d="M3 6h18M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6" />
+      </symbol>
+      <symbol id="dash" viewBox="0 0 24 24">
+        <path
+          d="M4 3h5a1 1 0 0 1 1 1v7H3V4a1 1 0 0 1 1-1ZM14 3h6a1 1 0 0 1 1 1v4h-7zM3 15h7v6H4a1 1 0 0 1-1-1ZM14 12h7v8a1 1 0 0 1-1 1h-6z"
+        />
+      </symbol>
+      <symbol id="world" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <ellipse cx="12" cy="12" rx="4" ry="9" />
+        <path d="M3 12h18" />
+      </symbol>
+      <symbol id="appsIcon" viewBox="0 0 24 24">
+        <rect x="3" y="3" width="7" height="7" rx="2" />
+        <rect x="3" y="14" width="7" height="7" rx="2" />
+        <rect x="14" y="14" width="7" height="7" rx="2" />
+        <path d="M17.5 3v7M14 6.5h7" />
+      </symbol>
+      <symbol id="file" viewBox="0 0 24 24">
+        <path
+          d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6v6h6M8 13h8M8 17h5"
+        />
+      </symbol>
+      <symbol id="arrow" viewBox="0 0 24 24">
+        <path d="M12 3v18m-7-7 7 7 7-7" />
+      </symbol>
+      <symbol id="next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></symbol>
+      <symbol id="refresh" viewBox="0 0 24 24">
+        <path d="M20 11a8 8 0 1 0-2 7M20 4v7h-7" />
+      </symbol>
+      <symbol id="play" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M6 5q0-2.7 2.45-1.3L20 10.5q2.1 1.45 0 3L8.45 20.3Q6 21.7 6 19Z"
+        />
+      </symbol>
+      <symbol id="pause" viewBox="0 0 24 24">
+        <path d="M8 5v14M16 5v14" stroke-width="4.4" />
+      </symbol>
+      <symbol id="graph" viewBox="0 0 24 24">
+        <path d="M2 14a10 10 0 0 1 20 0v4H2zM12 14l5-6" />
+        <circle cx="12" cy="14" r="1" />
+      </symbol>
+      <symbol id="branch" viewBox="0 0 24 24">
+        <circle cx="5" cy="6" r="2.5" />
+        <circle cx="19" cy="6" r="2.5" />
+        <circle cx="12" cy="19" r="2.5" />
+        <path d="M12 16v-3L5 8.5M12 13l7-4.5" />
+      </symbol>
+      <symbol id="ruleIcon" viewBox="0 0 24 24">
+        <rect x="4" y="4" width="16" height="16" rx="3" />
+        <path d="M8 9h8m-8 5h5" />
+      </symbol>
+      <symbol id="directIcon" viewBox="0 0 24 24">
+        <path d="M7.5 8H16a4 4 0 0 1 0 8H6M9 5 6 8l3 3m0 2-3 3 3 3" />
+      </symbol>
+      <symbol id="search" viewBox="0 0 24 24">
+        <circle cx="10.5" cy="10.5" r="7" />
+        <path d="m16 16 5 5" />
+      </symbol>
+      <symbol id="check" viewBox="0 0 24 24">
+        <path d="m5 12 5 5L20 6" stroke-width="2.5" />
+      </symbol>
+      <symbol id="bolt" viewBox="0 0 24 24">
+        <path d="m14 2-11 12h8l-1 8 11-13h-8z" />
+      </symbol>
+      <symbol id="shield" viewBox="0 0 24 24">
+        <path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5Z" />
+        <path d="m8.5 11.5 2.5 2.5 4.5-5" />
+      </symbol>
+      <symbol id="tune" viewBox="0 0 24 24">
+        <path d="M3 7h3m6 0h9M3 17h9m6 0h3" />
+        <circle cx="9" cy="7" r="3" />
+        <circle cx="15" cy="17" r="3" />
+      </symbol>
+      <symbol id="close" viewBox="0 0 24 24">
+        <path d="m6 6 12 12M6 18 18 6" />
+      </symbol>
+      <symbol id="back" viewBox="0 0 24 24">
+        <path d="M20 12H4m7-7-7 7 7 7" />
+      </symbol>
+      <symbol id="addIcon" viewBox="0 0 24 24">
+        <path d="M12 4v16M4 12h16" />
+      </symbol>
+      <symbol id="sortIcon" viewBox="0 0 24 24">
+        <path d="M4 5h16M4 12h11M4 19h6M19 11v9l-3-3m3 3 3-3" />
+      </symbol>
+      <symbol id="locateIcon" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="7" />
+        <circle cx="12" cy="12" r="2" />
+        <path d="M12 1v4m0 14v4M1 12h4m14 0h4" />
+      </symbol>
+      <symbol id="syncIcon" viewBox="0 0 24 24">
+        <path
+          d="M4 10a8 8 0 0 1 14-3l2 2V4m0 5h-5m5 5a8 8 0 0 1-14 3l-2-2v5m0-5h5"
+        />
+      </symbol>
+      <symbol id="more" viewBox="0 0 24 24">
+        <circle cx="12" cy="5" r="1" />
+        <circle cx="12" cy="12" r="1" />
+        <circle cx="12" cy="19" r="1" />
+      </symbol>
+      <symbol id="boxTick" viewBox="0 0 24 24">
+        <path
+          d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 9 4 4 6-8"
+        />
+      </symbol>
+      <symbol id="drop" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+      <symbol id="signal" viewBox="0 0 24 24">
+        <path d="M3 15a1 1 0 0 1 1-1h2v6H3ZM10 10h3v10h-3Zm7-6h3v16h-3Z" />
+      </symbol>
+    </svg>
+    <main>
+      <header>
+        <button id="backBtn" class="round" aria-label="返回" hidden>
+          <svg><use href="#back" /></svg>
+        </button>
+        <h1 id="title">仪表盘</h1>
+        <span id="preview" hidden>浏览器预览</span>
+        <button id="save" class="save" hidden>保存</button>
+        <button id="locate" class="round" aria-label="定位当前选择" hidden>
+          <svg><use href="#locateIcon" /></svg>
+        </button>
+        <button id="sort" class="round" aria-label="排序和筛选" hidden>
+          <svg><use href="#sortIcon" /></svg>
+        </button>
+        <button id="create" class="round primary" aria-label="添加配置" hidden>
+          <svg><use href="#addIcon" /></svg>
+        </button>
+        <button id="refreshBtn" class="round" aria-label="刷新">
+          <svg><use href="#refresh" /></svg>
+        </button>
+      </header>
+      <div id="error" role="alert" hidden></div>
+      <section id="overview">
+        <div id="hero" class="surface">
+          <div class="heroText">
+            <div class="status">
+              <span id="state">正在读取</span
+              ><span id="boot">开机启动关闭</span>
+            </div>
+            <button class="current" data-page="proxy" aria-label="查看代理节点">
+              <strong id="chosen">未选择节点</strong
+              ><svg><use href="#next" /></svg>
+            </button>
+            <span id="startHint" hidden></span>
+            <div class="detail">
+              <div><span>运行时间</span><b id="uptime">—</b></div>
+              <div><span>核心内存</span><b id="memory">—</b></div>
+            </div>
+            <div id="guardLive" hidden>
+              <svg aria-hidden="true"><use href="#shield" /></svg>
+              <span id="guardLabel"></span>
+            </div>
+          </div>
+          <button id="toggle" disabled aria-label="启动">
+            <svg viewBox="0 0 100 100" class="rosette"><path id="petals" /></svg
+            ><svg class="switchIcon"><use id="powerIcon" href="#play" /></svg>
+          </button>
+        </div>
+        <div class="surface onboarding" id="welcome" hidden>
+          <h2>添加第一份配置</h2>
+          <p>导入后可先选节点和应用，再点启动。</p>
+          <button class="primary" id="first" data-page="add">添加订阅</button>
+          <div class="inline">
+            <button class="tonal" id="firstFile">导入文件</button>
+            <button class="tonal" id="firstPaste">粘贴文本</button>
+          </div>
+        </div>
+        <button class="quick" id="repair" hidden>
+          重新应用代理范围<svg><use href="#refresh" /></svg>
+        </button>
+        <button class="quick" id="clearBoot" hidden>取消开机启动</button>
+        <div id="homeControls" hidden>
+          <div class="surface form" id="recovery" hidden>
+            <h2>
+              <svg aria-hidden="true"><use href="#shield" /></svg>
+              <span id="recoveryTitle"></span>
+            </h2>
+            <p id="recoveryDetails" role="status"></p>
+            <button class="primary" id="retryService">重新启动</button>
+            <button class="tonal" id="stopRecovery">停止并解除阻断</button>
+          </div>
+          <div class="serviceActions">
+            <button data-action="restart">
+              <svg aria-hidden="true"><use href="#refresh" /></svg
+              ><span>重启</span></button
+            ><button data-action="reload">
+              <svg aria-hidden="true"><use href="#syncIcon" /></svg
+              ><span>重载</span></button
+            ><button data-action="suspend">
+              <svg aria-hidden="true"><use href="#pauseBars" /></svg
+              ><span>暂停接管</span>
+            </button>
+          </div>
+        </div>
+        <div class="homeShortcuts surface" id="homeShortcuts" hidden></div>
+        <div class="surface traffic">
+          <h2>
+            <svg><use href="#graph" /></svg>网络速度
+          </h2>
+          <div class="speedPair">
+            <div class="speed up">
+              <span
+                ><svg><use href="#arrow" /></svg>上传</span
+              >
+              <div class="reading">
+                <b id="up">—</b><small id="upUnit">KB/s</small>
+              </div>
+              <div class="total">总计 <span id="upTotal">—</span></div>
+              <svg
+                class="plot"
+                viewBox="0 0 160 42"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <path id="upArea" class="area" />
+                <path id="upLine" />
+              </svg>
+            </div>
+            <div class="speed down">
+              <span
+                ><svg><use href="#arrow" /></svg>下载</span
+              >
+              <div class="reading">
+                <b id="down">—</b><small id="downUnit">KB/s</small>
+              </div>
+              <div class="total">总计 <span id="downTotal">—</span></div>
+              <svg
+                class="plot"
+                viewBox="0 0 160 42"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <path id="downArea" class="area" />
+                <path id="downLine" />
+              </svg>
+            </div>
+          </div>
+        </div>
+        <div class="surface routing">
+          <h2>
+            <svg><use href="#branch" /></svg>出站模式
+          </h2>
+          <div class="modes" aria-label="出站模式">
+            <button data-mode="rule" id="rule" aria-pressed="true">
+              <svg><use href="#ruleIcon" /></svg>规则
+            </button>
+            <button data-mode="global" id="global" aria-pressed="false">
+              <svg><use href="#world" /></svg>全局
+            </button>
+            <button data-mode="direct" id="direct" aria-pressed="false">
+              <svg><use href="#directIcon" /></svg>直连
+            </button>
+          </div>
+        </div>
+        <div class="surface form" id="connectivity" hidden>
+          <div class="inline">
+            <h2>
+              <svg aria-hidden="true"><use href="#signal" /></svg>当前出口延迟
+            </h2>
+            <button id="checkNow" class="textLink">测试</button>
+          </div>
+          <div class="metrics">
+            <span>华为<b id="ms-huawei">待测</b></span
+            ><span>Cloudflare<b id="ms-cloudflare">待测</b></span
+            ><span>Google<b id="ms-google">待测</b></span>
+          </div>
+          <p id="connectionHint">通过当前出站模式访问三个测试站点。</p>
+        </div>
+        <div class="surface rows">
+          <button class="row" data-page="config" id="currentConfig">
+            <span class="emblem"
+              ><svg><use href="#file" /></svg></span
+            ><span class="desc"
+              ><b>当前配置</b><small id="profileTitle">暂未添加</small></span
+            ><svg><use href="#next" /></svg>
+          </button>
+          <button class="row" data-page="network" id="firstNetwork" hidden>
+            <span class="emblem"
+              ><svg><use href="#world" /></svg
+            ></span>
+            <span class="desc"
+              ><b>网络</b
+              ><small id="firstNetworkLabel">透明代理 · IPv4</small></span
+            >
+            <svg><use href="#next" /></svg>
+          </button>
+          <button class="row" data-page="apps">
+            <span class="emblem"
+              ><svg><use href="#shield" /></svg></span
+            ><span class="desc"
+              ><b>代理范围</b><small id="currentApp">正在读取</small></span
+            ><svg><use href="#next" /></svg>
+          </button>
+        </div>
+        <p id="hint"></p>
+      </section>
+      <section id="proxy" hidden>
+        <div id="proxyToolbar">
+          <div id="groupBar">
+            <div class="groupTabs" id="groupTabs" aria-label="选择代理组"></div>
+            <button id="groupPicker" class="round" aria-label="查看全部策略组">
+              <svg><use href="#drop" /></svg>
+            </button>
+          </div>
+          <div class="inline">
+            <label class="filter" id="nodeFilter"
+              ><svg><use href="#search" /></svg
+              ><input
+                type="search"
+                id="nodeSearch"
+                placeholder="搜索节点"
+                aria-label="搜索节点"
+                autocomplete="off"
+                spellcheck="false"
+            /></label>
+            <button id="testGroup" class="tonal">
+              <svg><use href="#bolt" /></svg><span>组测速</span>
+            </button>
+            <span id="planLabel" hidden>启动时生效</span>
+          </div>
+        </div>
+        <div class="inline">
+          <p id="groupNote" role="status"></p>
+          <button id="unfix" class="tonal" hidden>恢复自动</button>
+        </div>
+        <div id="list" class="nodeGrid"></div>
+        <button id="proxySetup" class="primary" hidden>前往配置</button>
+        <p id="testNote" hidden>
+          点闪电测单个节点，组测速会通过组内成员访问 www.gstatic.com。
+        </p>
+      </section>
+      <section id="config" hidden>
+        <div class="pair" id="profileActions">
+          <button class="tonal" data-page="rules">
+            <svg aria-hidden="true"><use href="#ruleIcon" /></svg
+            >分流规则</button
+          ><button class="tonal" id="syncAll">
+            <svg aria-hidden="true"><use href="#syncIcon" /></svg>更新订阅
+          </button>
+        </div>
+        <div id="profiles" class="stack"></div>
+        <div class="empty" id="noProfile">
+          <svg><use href="#file" /></svg>
+          <h2>添加第一份配置</h2>
+          <p>添加订阅、选择文件或粘贴节点，保存后即可启动。</p>
+          <button class="primary" id="firstAdd">添加配置</button>
+        </div>
+        <button class="tonal" id="rollback">
+          <svg><use href="#refresh" /></svg>恢复上次配置
+        </button>
+        <p id="profileNote">点选配置即可切换。更新失败时保留当前可用版本。</p>
+      </section>
+      <section id="add" hidden>
+        <div class="surface form">
+          <h2>
+            <svg><use href="#file" /></svg>添加方式
+          </h2>
+          <div class="groupTabs" id="sourceChoice">
+            <button data-source="remote" aria-pressed="true">订阅链接</button
+            ><button data-source="local" aria-pressed="false">本地文件</button
+            ><button data-source="paste" aria-pressed="false">粘贴文本</button>
+          </div>
+          <label for="newName">配置名称</label
+          ><input
+            id="newName"
+            maxlength="60"
+            placeholder="可选"
+            autocomplete="off"
+          />
+          <div class="stack" id="linkBox">
+            <label for="link">HTTPS 订阅地址</label>
+            <input
+              type="password"
+              id="link"
+              placeholder="https://"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <label class="field" for="newAgent"
+              >请求标识 · User-Agent<input
+                id="newAgent"
+                autocomplete="off"
+                placeholder="默认 Clash.Meta"
+                maxlength="180"
+                spellcheck="false"
+            /></label>
+            <button id="newVia" class="row" role="switch" aria-checked="false">
+              <span class="desc"
+                ><b>经当前配置更新</b
+                ><small>需启动服务，按当前模式和规则访问</small></span
+              ><span class="toggleTrack" aria-hidden="true"></span>
+            </button>
+            <p>链接仅保存在模块私有目录。</p>
+            <button id="fetchBtn" class="primary">添加并使用</button>
+          </div>
+          <div class="stack" id="fileBox" hidden>
+            <input type="file" id="local" hidden /><button
+              id="pick"
+              class="primary"
+            >
+              选择配置文件
+            </button>
+          </div>
+          <div class="stack" id="pasteBox" hidden>
+            <label for="pasteContent">配置或节点链接</label>
+            <textarea
+              id="pasteContent"
+              rows="5"
+              placeholder="粘贴 YAML、每行一个节点链接或整段 Base64"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+            ></textarea>
+            <button id="importText" class="primary">导入并使用</button>
+          </div>
+        </div>
+        <p id="addNote">
+          支持 Clash YAML、节点链接列表和 Base64，最大 2
+          MiB。沿用配置中的策略组，只有节点时共用一个组。
+        </p>
+      </section>
+      <section hidden id="tools">
+        <label class="filter"
+          ><svg aria-hidden="true"><use href="#search" /></svg
+          ><input
+            type="search"
+            id="settingSearch"
+            placeholder="搜索设置、功能或关键词"
+            aria-label="搜索设置、功能或关键词"
+            autocomplete="off"
+        /></label>
+        <div class="menuGroup">
+          <h2 class="subTitle">服务与网络</h2>
+          <div class="surface rows">
+            <button
+              class="row"
+              data-page="service"
+              data-match="开机 启动 自启 开关 暂停 恢复 重载 重启 清理 修复 重建 转发 DNS 缓存 自动重启 异常退出 崩溃 重试"
+            >
+              <span class="emblem"
+                ><svg aria-hidden="true"><use href="#power" /></svg></span
+              ><span class="desc"
+                ><b>服务管理</b
+                ><small id="serviceBrief">启动、重载与开机恢复</small></span
+              ><svg aria-hidden="true"><use href="#next" /></svg></button
+            ><button
+              class="row"
+              data-page="apps"
+              data-match="黑名单 白名单 包名 UID 应用过滤"
+            >
+              <span class="emblem"
+                ><svg aria-hidden="true"><use href="#appsIcon" /></svg></span
+              ><span class="desc"
+                ><b>应用访问控制</b
+                ><small id="accessBrief">应用黑白名单</small></span
+              ><svg aria-hidden="true"><use href="#next" /></svg></button
+            ><button
+              class="row"
+              data-page="network"
+              data-match="DNS IPv4 IPv6 TProxy 透明代理 接管 系统解析 hosts 域名映射 备用 上游 异常阻断 断网保护 防泄漏 防绕过 白名单 kill switch"
+            >
+              <span class="emblem"
+                ><svg aria-hidden="true"><use href="#world" /></svg></span
+              ><span class="desc"
+                ><b>网络与 DNS</b
+                ><small id="networkBrief">透明代理与解析</small></span
+              ><svg aria-hidden="true"><use href="#next" /></svg></button
+            ><button
+              class="row"
+              data-page="filters"
+              data-match="Wi-Fi WLAN 蜂窝 移动数据 流量 TCP UDP 直连 绕过 网段 IP-CIDR QUIC 443 IPsec IKE 500 4500 NAT-T 无线"
+            >
+              <span class="emblem"
+                ><svg aria-hidden="true"><use href="#funnel" /></svg></span
+              ><span class="desc"
+                ><b>网络过滤</b
+                ><small id="filterBrief">Wi-Fi、蜂窝与直连网段</small></span
+              ><svg aria-hidden="true"><use href="#next" /></svg></button
+            ><button
+              class="row"
+              data-page="ports"
+              data-match="端口 HTTP SOCKS5 API TProxy DNS 控制器 监听 混合端口认证 本机代理 私有 凭据 密码"
+            >
+              <span class="emblem"
+                ><svg aria-hidden="true"><use href="#plug" /></svg></span
+              ><span class="desc"
+                ><b>端口设置</b
+                ><small id="portsBrief">混合代理、控制接口与转发</small></span
+              ><svg aria-hidden="true"><use href="#next" /></svg>
+            </button>
+          </div>
+        </div>
+        <div class="menuGroup">
+          <h2 class="subTitle">配置与代理</h2>
+          <div class="surface rows">
+            <button
+              class="row"
+              data-page="rules"
+              data-match="自定义 路由 覆写 优先级 域名 后缀 关键词 匹配 IP CIDR 端口 协议 拒绝 拦截 直连 策略组"
+            >
+              <span class="emblem"
+                ><svg aria-hidden="true"><use href="#ruleIcon" /></svg></span
+              ><span class="desc"
+                ><b>分流规则</b
+                ><small id="ruleBrief">本地覆写与配置规则</small></span
+              ><svg aria-hidden="true"><use href="#next" /></svg></button
+            ><button
+              class="row"
+              data-page="engine"
+              data-match="域名 嗅探 Sniffer 覆写 覆盖 TCP 并发 日志等级 保活 Keep-Alive 统一延迟 切换节点 关闭连接 断开"
+            >
+              <span class="emblem"
+                ><svg aria-hidden="true"><use href="#chip" /></svg></span
+              ><span class="desc"
+                ><b>核心参数</b
+                ><small id="engineBrief">并发、嗅探与日志等级</small></span
+              ><svg aria-hidden="true"><use href="#next" /></svg></button
+            ><button
+              class="row"
+              data-page="testing"
+              data-match="代理组 节点 测速 颜色 阈值 站点 超时 延时 延迟 排序 隐藏 华为 Cloudflare Google"
+            >
+              <span class="emblem"
+                ><svg aria-hidden="true"><use href="#signal" /></svg></span
+              ><span class="desc"
+                ><b>节点与测速</b
+                ><small id="testBrief">测试站点、超时和颜色阈值</small></span
+              ><svg aria-hidden="true"><use href="#next" /></svg></button
+            ><button
+              class="row"
+              data-page="config"
+              data-match="配置 订阅 地址 URL 编辑 备注 流量 到期 更新 回退 User-Agent UA"
+            >
+              <span class="emblem"
+                ><svg aria-hidden="true"><use href="#file" /></svg></span
+              ><span class="desc"
+                ><b>订阅管理</b
+                ><small id="subscriptionsBrief"
+                  >配置、请求标识与回退</small
+                ></span
+              ><svg aria-hidden="true"><use href="#next" /></svg>
+            </button>
+          </div>
+        </div>
+        <div class="menuGroup">
+          <h2 class="subTitle">活动与诊断</h2>
+          <div class="surface rows">
+            <button
+              class="row"
+              data-page="flows"
+              data-match="断开 关闭 网络活动 域名 IP 下载 上传 协议 分流 规则 出口 TCP UDP"
+            >
+              <span class="emblem"
+                ><svg aria-hidden="true"><use href="#branch" /></svg></span
+              ><span class="desc"
+                ><b>活动连接</b
+                ><small id="flowBrief">查规则、看出口或断开连接</small></span
+              ><svg aria-hidden="true"><use href="#next" /></svg></button
+            ><button
+              class="row"
+              data-page="journal"
+              data-match="历史 记录 调试 清空"
+            >
+              <span class="emblem"
+                ><svg aria-hidden="true"><use href="#logs" /></svg></span
+              ><span class="desc"
+                ><b>运行日志</b><small>操作历史与核心日志</small></span
+              ><svg aria-hidden="true"><use href="#next" /></svg></button
+            ><button
+              class="row"
+              data-page="diagnose"
+              data-match="排错 测试 修复 检查服务 计数 规则 模块"
+            >
+              <span class="emblem"
+                ><svg aria-hidden="true"><use href="#shield" /></svg></span
+              ><span class="desc"
+                ><b>诊断与自检</b><small>端口、转发检查与回环自检</small></span
+              ><svg aria-hidden="true"><use href="#next" /></svg>
+            </button>
+          </div>
+        </div>
+        <div class="menuGroup">
+          <h2 class="subTitle">个性化</h2>
+          <div class="surface rows">
+            <button
+              class="row"
+              data-page="appearance"
+              data-match="主题 偏好 深色 浅色 跟随系统 缩放 大小 字体 界面 节点 布局 卡片"
+            >
+              <span class="emblem"
+                ><svg aria-hidden="true"><use href="#palette" /></svg></span
+              ><span class="desc"
+                ><b>界面与显示</b
+                ><small id="lookBrief">主题、缩放与节点布局</small></span
+              ><svg aria-hidden="true"><use href="#next" /></svg></button
+            ><button
+              class="row"
+              data-page="dashboard"
+              data-match="首页 仪表盘 快捷方式 开关 曲线 图表 速度 速率 流量 单位 刷新"
+            >
+              <span class="emblem"
+                ><svg aria-hidden="true"><use href="#dash" /></svg></span
+              ><span class="desc"
+                ><b>仪表盘与网速</b
+                ><small>快捷操作、网速单位与刷新</small></span
+              ><svg aria-hidden="true"><use href="#next" /></svg>
+            </button>
+          </div>
+        </div>
+        <p id="noSetting" hidden>没有匹配项，试试「DNS」「开机」或「测速」。</p>
+        <p class="aboutLine">Concord for Root · 0.1.0-alpha.9</p>
+      </section>
+      <section hidden id="service">
+        <div class="surface form">
+          <div class="inline">
+            <h2>
+              <svg aria-hidden="true"><use href="#power" /></svg>服务状态
+            </h2>
+            <strong class="health" id="serviceStatus"></strong>
+          </div>
+          <p id="serviceDetails"></p>
+          <button id="retryFromService" class="primary" hidden>重新启动</button>
+          <button id="serviceStart" class="primary">启动服务</button>
+          <div id="serviceControls">
+            <div class="serviceActions">
+              <button data-action="restart">
+                <svg aria-hidden="true"><use href="#refresh" /></svg
+                ><span>重启</span></button
+              ><button data-action="reload">
+                <svg aria-hidden="true"><use href="#syncIcon" /></svg
+                ><span>重载</span></button
+              ><button data-action="suspend">
+                <svg aria-hidden="true"><use href="#pauseBars" /></svg
+                ><span>暂停接管</span>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="surface rows">
+          <button
+            class="row"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            id="resumeBoot"
+          >
+            <span class="desc"
+              ><b>开机恢复</b
+              ><small>如果关机前服务在运行，下次开机自动启动。</small></span
+            ><span class="toggleTrack" aria-hidden="true"></span>
+          </button>
+          <button
+            class="row"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            id="autoRestart"
+          >
+            <span class="desc"
+              ><b>异常后自动重启</b
+              ><small
+                >核心或监督进程异常退出后尝试重启。连续失败时停止重试，手动停止后不会重启。</small
+              ></span
+            ><span class="toggleTrack" aria-hidden="true"></span>
+          </button>
+        </div>
+        <p id="failureBehavior"></p>
+        <h2 class="subTitle">维护</h2>
+        <div class="surface rows">
+          <button class="row" id="rebuild">
+            <span class="desc"
+              ><b>重建转发规则</b
+              ><small>重新核对应用并恢复已保存的范围</small></span
+            ><svg aria-hidden="true"><use href="#refresh" /></svg></button
+          ><button class="row" id="clearDNS">
+            <span class="desc"
+              ><b>清除 DNS 缓存</b
+              ><small>仅清除核心的设备 DNS 缓存</small></span
+            ><svg aria-hidden="true"><use href="#refresh" /></svg>
+          </button>
+        </div>
+        <p>
+          重载会重新读取本机配置。重启会中断已有连接。暂停接管时保留本机代理端口，重启后恢复接管。
+        </p>
+      </section>
+      <section hidden id="filters">
+        <p id="filterNote"></p>
+        <button class="quick" id="filterProtection" data-page="network" hidden>
+          查看异常阻断<svg aria-hidden="true"><use href="#next" /></svg>
+        </button>
+        <h2 class="subTitle">直连网络</h2>
+        <div class="surface rows">
+          <button
+            class="row"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            id="noWifi"
+          >
+            <span class="desc"
+              ><b>Wi-Fi 直连</b><small>匹配 wlan 开头的出站接口。</small></span
+            ><span class="toggleTrack" aria-hidden="true"></span></button
+          ><button
+            class="row"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            id="noMobile"
+          >
+            <span class="desc"
+              ><b>蜂窝网络直连</b
+              ><small>匹配 rmnet、ccmni、pdp 和 wwan 开头的接口。</small></span
+            ><span class="toggleTrack" aria-hidden="true"></span>
+          </button>
+        </div>
+        <h2 class="subTitle">协议例外</h2>
+        <div class="surface rows">
+          <button
+            class="row"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            id="tcpOnly"
+          >
+            <span class="desc"
+              ><b>只代理 TCP</b
+              ><small>UDP 直连，设备 DNS 设置仍单独生效。</small></span
+            ><span class="toggleTrack" aria-hidden="true"></span></button
+          ><button
+            class="row"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            id="skipQuic"
+          >
+            <span class="desc"
+              ><b>UDP 443 直连</b
+              ><small>包括通过这个端口传输的 QUIC 流量。</small></span
+            ><span class="toggleTrack" aria-hidden="true"></span></button
+          ><button
+            class="row"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            id="skipIke"
+          >
+            <span class="desc"
+              ><b>IPsec 直连</b
+              ><small>不接管 UDP 500 和 4500 端口。</small></span
+            ><span class="toggleTrack" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="surface form">
+          <h2>
+            <svg aria-hidden="true"><use href="#funnel" /></svg>额外直连网段
+          </h2>
+          <label for="cidrs">每行一个 CIDR，最多 24 个</label
+          ><textarea
+            id="cidrs"
+            rows="3"
+            maxlength="2048"
+            placeholder="198.51.100.0/24&#10;2001:db8::/32"
+            spellcheck="false"
+          ></textarea>
+          <p>
+            这些直连例外仅影响应用数据。设备 DNS 仍会接管发往局域网路由器的 53 端口请求。
+          </p>
+        </div>
+        <button class="reset" id="resetFilters">恢复默认</button>
+      </section>
+      <section hidden id="ports">
+        <div class="surface form">
+          <h2>
+            <svg aria-hidden="true"><use href="#plug" /></svg>本机监听
+          </h2>
+          <div class="pair">
+            <label class="field" for="portMixed"
+              >HTTP / SOCKS5<input
+                id="portMixed"
+                autocomplete="off"
+                placeholder=""
+                type="number"
+                inputmode="numeric"
+                min="1024"
+                max="65535"
+                step="1"
+                required /></label
+            ><label class="field" for="portApi"
+              >控制接口<input
+                id="portApi"
+                autocomplete="off"
+                placeholder=""
+                type="number"
+                inputmode="numeric"
+                min="1024"
+                max="65535"
+                step="1"
+                required
+            /></label>
+          </div>
+          <div class="pair">
+            <label class="field" for="portTproxy"
+              >透明代理<input
+                id="portTproxy"
+                autocomplete="off"
+                placeholder=""
+                type="number"
+                inputmode="numeric"
+                min="1024"
+                max="65535"
+                step="1"
+                required /></label
+            ><label class="field" for="portDns"
+              >设备 DNS<input
+                id="portDns"
+                autocomplete="off"
+                placeholder=""
+                type="number"
+                inputmode="numeric"
+                min="1024"
+                max="65535"
+                step="1"
+                required
+            /></label>
+          </div>
+          <p>仅监听回环地址。使用 1024 至 65535 的不同端口，保存时检查占用。</p>
+        </div>
+        <div class="surface rows">
+          <button
+            class="row"
+            role="switch"
+            aria-checked="false"
+            id="privateProxy"
+          >
+            <span class="desc">
+              <b>混合端口认证</b>
+              <small id="privateNote"
+                >仅模块持有凭据，其他应用无法手动使用此 HTTP / SOCKS5
+                端口。回环自检和出口延迟测试仍可用。</small
+              >
+            </span>
+            <span class="toggleTrack" aria-hidden="true"></span>
+          </button>
+        </div>
+        <p id="portNote"></p>
+        <button class="tonal" id="stopForPorts">停止服务后修改</button
+        ><button class="reset" id="resetPorts">恢复默认</button>
+      </section>
+      <section hidden id="engine">
+        <h2 class="subTitle">配置覆写</h2>
+        <div class="surface rows">
+          <button
+            class="row"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            id="concurrent"
+          >
+            <span class="desc"
+              ><b>TCP 并发连接</b
+              ><small>尝试多个解析地址，使用先连通的地址。</small></span
+            ><span class="toggleTrack" aria-hidden="true"></span></button
+          ><button
+            class="row"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            id="unified"
+          >
+            <span class="desc"
+              ><b>统一延迟</b
+              ><small>按核心的统一方式计算节点延迟。</small></span
+            ><span class="toggleTrack" aria-hidden="true"></span></button
+          ><button
+            class="row"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            id="sniff"
+          >
+            <span class="desc"
+              ><b>域名嗅探</b
+              ><small>识别常用端口的 HTTP、TLS 和 QUIC 域名。</small></span
+            ><span class="toggleTrack" aria-hidden="true"></span></button
+          ><button
+            class="row"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            id="overrideDest"
+          >
+            <span class="desc"
+              ><b>用嗅探域名替换目标</b
+              ><small>改变实际请求的目的地址，关闭时保留原目标。</small></span
+            ><span class="toggleTrack" aria-hidden="true"></span></button
+          ><button
+            class="row"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            id="disconnectSwitch"
+          >
+            <span class="desc"
+              ><b>切换节点时断开连接</b
+              ><small>手动更换节点后关闭核心内所有现有连接。</small></span
+            ><span class="toggleTrack" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="surface form">
+          <h2>
+            <svg aria-hidden="true"><use href="#chip" /></svg>TCP 保活
+          </h2>
+          <div class="pair">
+            <label class="field" for="keepIdle"
+              >空闲时间（秒）<input
+                id="keepIdle"
+                autocomplete="off"
+                placeholder=""
+                type="number"
+                inputmode="numeric"
+                min="0"
+                max="3600"
+                step="1"
+                required /></label
+            ><label class="field" for="keepInterval"
+              >探测间隔（秒）<input
+                id="keepInterval"
+                autocomplete="off"
+                placeholder=""
+                type="number"
+                inputmode="numeric"
+                min="0"
+                max="600"
+                step="1"
+                required
+            /></label>
+          </div>
+          <p>
+            填 0 使用核心默认值。空闲时间上限 3600 秒，探测间隔上限 600 秒。
+          </p>
+        </div>
+        <div class="surface form">
+          <label class="field" for="engineLevel"
+            >核心日志等级<select id="engineLevel">
+              <option value="silent">关闭</option>
+              <option value="error">错误</option>
+              <option value="warning">警告</option>
+              <option value="info">信息</option>
+              <option value="debug">调试</option>
+            </select></label
+          >
+        </div>
+        <p>核心参数对全部配置生效。运行时保存会热重载，并检查实际值。</p>
+        <button class="reset" id="resetEngine">恢复默认</button>
+      </section>
+      <section hidden id="testing">
+        <div class="surface form">
+          <h2>
+            <svg aria-hidden="true"><use href="#signal" /></svg>延迟测试
+          </h2>
+          <label class="field" for="delaySite"
+            >单节点与组测速站点<select id="delaySite">
+              <option value="google">Google · www.gstatic.com</option>
+              <option value="cloudflare">Cloudflare · cp.cloudflare.com</option>
+              <option value="huawei">
+                华为 · connectivitycheck.platform.hicloud.com
+              </option>
+            </select></label
+          ><label class="field" for="delayTimeout"
+            >超时（毫秒）<input
+              id="delayTimeout"
+              autocomplete="off"
+              placeholder=""
+              type="number"
+              inputmode="numeric"
+              min="500"
+              max="10000"
+              step="1"
+              required
+          /></label>
+          <p>范围 500 至 10000 毫秒。仪表盘手动检测三个站点也使用这个超时。</p>
+        </div>
+        <div class="surface form">
+          <h2>
+            <svg aria-hidden="true"><use href="#palette" /></svg>延迟颜色
+          </h2>
+          <div class="pair">
+            <label class="field" for="delayGreen"
+              >绿色上限（毫秒）<input
+                id="delayGreen"
+                autocomplete="off"
+                placeholder=""
+                type="number"
+                inputmode="numeric"
+                min="1"
+                max="9999"
+                step="1"
+                required /></label
+            ><label class="field" for="delayYellow"
+              >黄色上限（毫秒）<input
+                id="delayYellow"
+                autocomplete="off"
+                placeholder=""
+                type="number"
+                inputmode="numeric"
+                min="2"
+                max="10000"
+                step="1"
+                required
+            /></label>
+          </div>
+          <div id="thresholdSample" class="legend"></div>
+        </div>
+        <div class="surface form">
+          <label class="field" for="defaultOrder"
+            >节点排序<select id="defaultOrder">
+              <option value="default">配置顺序</option>
+              <option value="delay">按延迟排序</option>
+              <option value="name">按名称排序</option>
+            </select></label
+          >
+        </div>
+        <div class="surface rows">
+          <button
+            class="row"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            id="skipTimeout"
+          >
+            <span class="desc"
+              ><b>隐藏超时节点</b
+              ><small>保留当前节点，搜索时显示所有匹配项。</small></span
+            ><span class="toggleTrack" aria-hidden="true"></span>
+          </button>
+        </div>
+        <button class="reset" id="resetTesting">恢复默认</button>
+      </section>
+      <section hidden id="appearance">
+        <div class="surface form">
+          <h2>
+            <svg aria-hidden="true"><use href="#palette" /></svg>界面主题
+          </h2>
+          <div class="themeSamples" id="themeChoice">
+            <button data-theme-value="auto"><span></span>跟随系统</button
+            ><button data-theme-value="light"><span></span>浅色</button
+            ><button data-theme-value="dark"><span></span>深色</button>
+          </div>
+          <label class="field" for="accent"
+            >强调色<select id="accent">
+              <option value="default">默认</option>
+              <option value="sea">松石绿</option>
+              <option value="iris">鸢尾紫</option>
+              <option value="orange">暖橙</option>
+            </select></label
+          ><label class="field" for="scale"
+            >文字缩放<select id="scale">
+              <option value="94">小 · 94%</option>
+              <option value="100">默认 · 100%</option>
+              <option value="108">大 · 108%</option>
+              <option value="116">特大 · 116%</option>
+            </select></label
+          >
+        </div>
+        <div class="surface form">
+          <h2>
+            <svg aria-hidden="true"><use href="#appsIcon" /></svg>节点卡片
+          </h2>
+          <label class="field" for="layout"
+            >列表布局<select id="layout">
+              <option value="auto">自适应网格</option>
+              <option value="list">单列列表</option>
+              <option value="compact">紧凑网格</option>
+            </select></label
+          >
+        </div>
+        <div class="surface rows">
+          <button
+            class="row"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            id="showType"
+          >
+            <span class="desc"
+              ><b>显示协议类型</b
+              ><small>嵌套策略组始终显示当前选择。</small></span
+            ><span class="toggleTrack" aria-hidden="true"></span>
+          </button>
+        </div>
+        <p>外观更改会即时预览，点击保存后保留在当前管理器。</p>
+        <button class="reset" id="resetAppearance">恢复默认</button>
+      </section>
+      <section hidden id="dashboard">
+        <div class="surface form">
+          <h2>
+            <svg aria-hidden="true"><use href="#dash" /></svg>首页快捷操作
+          </h2>
+          <p>最多选择四项，按点选顺序排列。</p>
+          <div id="shortcutPicker"></div>
+        </div>
+        <div class="surface rows">
+          <button
+            class="row"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            id="showPlots"
+          >
+            <span class="desc"
+              ><b>网速曲线</b
+              ><small>在上传和下载数字下方显示趋势。</small></span
+            ><span class="toggleTrack" aria-hidden="true"></span></button
+          ><button
+            class="row"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            id="showChecks"
+          >
+            <span class="desc"
+              ><b>出口延迟</b
+              ><small>显示三个测试站点，仅在点按时请求。</small></span
+            ><span class="toggleTrack" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="surface form">
+          <label class="field" for="unit"
+            >实时网速单位<select id="unit">
+              <option value="bytes">KB/s 与 MB/s</option>
+              <option value="bits">Kbps 与 Mbps</option>
+            </select></label
+          ><label class="field" for="refreshMode"
+            >仪表盘刷新<select id="refreshMode">
+              <option value="live">实时 · 不支持实时流时每 5 秒</option>
+              <option value="5">每 5 秒</option>
+              <option value="10">每 10 秒</option>
+              <option value="0">手动刷新</option>
+            </select></label
+          ><label class="field" for="flowRate"
+            >活动连接刷新<select id="flowRate">
+              <option value="3">每 3 秒</option>
+              <option value="5">每 5 秒</option>
+              <option value="10">每 10 秒</option>
+              <option value="0">手动刷新</option>
+            </select></label
+          >
+        </div>
+        <p>只在对应页面可见时刷新。首次读取没有速度样本，仅显示累计流量。</p>
+        <button class="reset" id="resetDashboard">恢复默认</button>
+      </section>
+      <section hidden id="journal">
+        <div class="groupTabs">
+          <button data-journal="history" aria-pressed="true">操作历史</button
+          ><button data-journal="core" aria-pressed="false">核心日志</button>
+        </div>
+        <div class="inline">
+          <label class="filter"
+            ><svg aria-hidden="true"><use href="#search" /></svg
+            ><input
+              type="search"
+              id="logSearch"
+              placeholder="搜索日志"
+              aria-label="搜索日志"
+              autocomplete="off" /></label
+          ><button class="textLink danger" id="clearEvents">清空</button>
+        </div>
+        <p id="logHint"></p>
+        <button class="tonal" id="logCapture" hidden>采集核心日志</button>
+        <div id="logList" class="surface rows"></div>
+        <p id="logEmpty"></p>
+      </section>
+      <section hidden id="rules">
+        <p id="rulesNote"></p>
+        <button id="getRules" class="tonal" hidden>重试</button>
+        <div id="rulesBody" class="stack" hidden>
+          <div class="inline">
+            <h2 class="subTitle">优先规则</h2>
+            <button class="textLink" id="addRule">
+              <svg aria-hidden="true"><use href="#addIcon" /></svg>添加规则
+            </button>
+          </div>
+          <div class="surface rows" id="overrides"></div>
+          <div id="ruleEditor" class="form surface" hidden>
+            <h2>
+              <svg aria-hidden="true"><use href="#pencil" /></svg>编辑优先规则
+            </h2>
+            <p id="ruleSource" hidden></p>
+            <label class="field" for="ruleType"
+              >匹配类型<select id="ruleType">
+                <option value="DOMAIN-SUFFIX">域名后缀</option>
+                <option value="DOMAIN">完整域名</option>
+                <option value="DOMAIN-KEYWORD">域名关键词</option>
+                <option value="IP-CIDR">IPv4 网段</option>
+                <option value="IP-CIDR6">IPv6 网段</option>
+                <option value="DST-PORT">目标端口</option>
+                <option value="NETWORK">传输协议</option>
+              </select></label
+            >
+            <label class="field" for="ruleValue"
+              >匹配内容<input
+                id="ruleValue"
+                autocomplete="off"
+                placeholder="example.org"
+                maxlength="250"
+                spellcheck="false" /></label
+            ><label class="field" for="ruleTarget"
+              >命中后使用<select id="ruleTarget"></select
+            ></label>
+            <button
+              class="row"
+              type="button"
+              role="switch"
+              aria-checked="false"
+              id="ruleEnabled"
+            >
+              <span class="desc"
+                ><b>启用这条规则</b
+                ><small>保留但停用的规则不会参与分流。</small></span
+              ><span class="toggleTrack" aria-hidden="true"></span>
+            </button>
+            <div class="pair">
+              <button id="cancelRule" class="tonal">取消</button
+              ><button id="confirmRule" class="primary">完成</button>
+            </div>
+          </div>
+          <p>
+            从上往下依次匹配。点下方带加号的规则即可覆写，更新订阅会保留修改。仅在规则模式下生效。
+          </p>
+          <div class="inline">
+            <h2 class="subTitle">配置自带规则</h2>
+            <small id="baseCount"></small>
+          </div>
+          <label class="filter"
+            ><svg aria-hidden="true"><use href="#search" /></svg
+            ><input
+              type="search"
+              id="ruleSearch"
+              placeholder="搜索类型、匹配值或出口"
+              aria-label="搜索类型、匹配值或出口"
+              autocomplete="off"
+          /></label>
+          <div class="surface rows" id="baseRules"></div>
+          <button id="moreRules" class="tonal" hidden>加载更多</button>
+        </div>
+      </section>
+      <section hidden id="metadata">
+        <div class="surface form">
+          <label class="field" for="editName"
+            >配置名称<input
+              id="editName"
+              autocomplete="off"
+              placeholder="填写名称"
+              maxlength="60"
+          /></label>
+          <div id="editRemote" class="stack">
+            <label class="field" for="editLink"
+              >替换订阅地址<input
+                id="editLink"
+                autocomplete="off"
+                placeholder="留空保留原地址"
+                type="password"
+                spellcheck="false" /></label
+            ><label class="field" for="editAgent"
+              >请求标识 · User-Agent<input
+                id="editAgent"
+                autocomplete="off"
+                placeholder="Clash.Meta"
+                maxlength="180"
+                spellcheck="false"
+            /></label>
+            <button id="editVia" class="row" role="switch" aria-checked="false">
+              <span class="desc"
+                ><b>经当前配置更新</b
+                ><small>需启动服务，按当前模式和规则访问</small></span
+              ><span class="toggleTrack" aria-hidden="true"></span>
+            </button>
+            <p id="editNote">
+              原地址不会回显。替换地址时立即更新，失败会保留原配置。其他改动在下次更新时生效。
+            </p>
+          </div>
+        </div>
+        <p id="metaSummary"></p>
+      </section>
+      <section id="apps" hidden>
+        <div class="surface rows">
+          <button id="useAccess" class="row" role="switch" aria-checked="false">
+            <span class="desc"
+              ><b>启用访问控制</b
+              ><small id="scopeHint">代理所有可选应用</small></span
+            ><span class="toggleTrack" aria-hidden="true"></span>
+          </button>
+          <div id="accessMode" class="groupTabs">
+            <button data-scope="exclude" aria-pressed="true">黑名单</button
+            ><button data-scope="include" aria-pressed="false">白名单</button>
+          </div>
+        </div>
+        <button class="quick" id="appsProtection" data-page="network" hidden>
+          异常阻断仅支持白名单<svg aria-hidden="true"><use href="#next" /></svg>
+        </button>
+        <div id="picker">
+          <div class="pickerToolbar">
+            <label class="filter"
+              ><svg><use href="#search" /></svg>
+              <input
+                type="search"
+                id="appSearch"
+                placeholder="搜索应用名称、包名或 UID"
+                aria-label="搜索应用"
+                autocomplete="off"
+                spellcheck="false"
+            /></label>
+            <div class="groupTabs" aria-label="应用筛选">
+              <button data-filter="user" aria-pressed="true">用户应用</button
+              ><button data-filter="system" aria-pressed="false">
+                系统应用</button
+              ><button
+                data-filter="selected"
+                id="selectedFilter"
+                aria-pressed="false"
+              >
+                已选 0
+              </button>
+            </div>
+            <div class="summaryRow">
+              <span id="appCount" role="status"></span
+              ><button id="allApps">全选</button>
+            </div>
+          </div>
+          <div
+            id="appList"
+            class="appList"
+            role="group"
+            aria-label="已安装应用"
+          ></div>
+          <div id="appEmpty" class="empty" hidden>
+            <svg><use href="#appsIcon" /></svg>
+            <h2 id="emptyTitle"></h2>
+            <p id="emptyNote"></p>
+            <button class="tonal" id="retryApps">刷新列表</button>
+          </div>
+        </div>
+        <p id="appFoot">支持主用户、工作资料和双开应用。共用 UID 的应用无法单独设置。</p>
+      </section>
+      <section id="network" hidden>
+        <div class="surface form">
+          <h2>
+            <svg><use href="#world" /></svg>接管方式
+          </h2>
+          <div class="groupTabs">
+            <button data-network="apps">透明代理</button
+            ><button data-network="loopback">仅本机代理</button>
+          </div>
+          <p id="networkNote"></p>
+        </div>
+        <div id="ipv6Form" class="surface rows">
+          <button id="useIPv6" class="row" role="switch" aria-checked="false">
+            <span class="desc"
+              ><b>同时代理 IPv6</b>
+              <small id="ipv6Note"
+                >使用同一份应用名单，需内核支持。IPv6 的 53
+                端口保留原路径。</small
+              > </span
+            ><span class="toggleTrack" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div id="protectionForm" class="surface rows">
+          <button id="protect" class="row" role="switch" aria-checked="false">
+            <span class="desc">
+              <b>异常阻断</b>
+              <small id="protectHint"></small>
+            </span>
+            <span class="toggleTrack" aria-hidden="true"></span>
+          </button>
+          <div id="protectDetails" hidden>
+            <p>
+              阻止白名单应用的公网 TCP 和 UDP 绕过核心。未接管的 IPv6 和公网 53
+              端口请求也会被阻断。
+            </p>
+            <p>
+              回环、常见局域网、系统代查 DNS
+              和核心的直连规则仍可用。开机后需等接管成功才生效。
+            </p>
+            <p>核心退出后保持阻断。暂停、停止服务或卸载模块会解除阻断。</p>
+          </div>
+        </div>
+        <div id="dnsForm" class="surface form">
+          <h2>
+            <svg><use href="#branch" /></svg>设备 DNS
+          </h2>
+          <input type="hidden" id="dns" value="system" />
+          <div class="choiceRow" id="dnsShortcuts">
+            <button data-dns="system">系统 DNS</button>
+            <button data-dns="device">设备 DNS · 推荐</button>
+          </div>
+          <p id="resolverStatus"></p>
+          <div id="extraDNS" class="stack" hidden>
+            <label for="localHosts">本地域名映射 · Hosts</label
+            ><textarea
+              id="localHosts"
+              maxlength="16384"
+              spellcheck="false"
+              placeholder="192.0.2.10 nas.example.org"
+              rows="3"
+            ></textarea>
+            <p>
+              每行填写一个 IP 和域名，用空格隔开。只作用于核心，不修改系统文件。
+            </p>
+          </div>
+          <p id="dnsNote"></p>
+        </div>
+        <p id="mixedAddress"></p>
+      </section>
+      <section id="flows" hidden>
+        <label class="filter"
+          ><svg><use href="#search" /></svg>
+          <input
+            type="search"
+            id="flowSearch"
+            placeholder="搜索域名、IP、规则或出口"
+            aria-label="搜索连接"
+            autocomplete="off"
+        /></label>
+        <div class="inline" id="flowBar">
+          <div class="groupTabs">
+            <button data-flow="all" aria-pressed="true">全部</button
+            ><button data-flow="tcp">TCP</button
+            ><button data-flow="udp">UDP</button>
+          </div>
+          <button id="flowSort" class="round" aria-label="连接排序">
+            <svg aria-hidden="true"><use href="#sortIcon" /></svg></button
+          ><button id="dropAll" class="textLink danger">全部断开</button>
+        </div>
+        <p id="flowCount" role="status"></p>
+        <div id="flowList" class="stack"></div>
+      </section>
+      <section id="diagnose" hidden>
+        <div class="surface checks">
+          <h2>
+            <svg><use href="#graph" /></svg>转发检查
+          </h2>
+          <div class="metrics">
+            <span>TCP<b id="tcpHits">待检查</b></span
+            ><span>UDP<b id="udpHits">待检查</b></span
+            ><span>DNS<b id="dnsHits">待检查</b></span>
+          </div>
+          <p id="hitNote"></p>
+          <button class="tonal" id="inspect">核对规则与命中</button>
+        </div>
+        <div class="surface rows">
+          <button class="row" id="probe">
+            <span class="emblem"
+              ><svg><use href="#refresh" /></svg></span
+            ><span class="desc"
+              ><b>回环自检</b><small id="result">启动后可用</small></span
+            ><svg><use href="#next" /></svg>
+          </button>
+          <button class="row" id="sample">
+            <span class="emblem"
+              ><svg><use href="#directIcon" /></svg></span
+            ><span class="desc"
+              ><b>加载直连测试配置</b
+              ><small>切换到仅有直连出口的测试配置</small></span
+            ><svg><use href="#next" /></svg>
+          </button>
+        </div>
+        <p>
+          回环自检只验证本机 SOCKS5 收发。无法确认本机流量走直连时会跳过自检。
+          计数为双栈 TPROXY 命中包数，DNS 与应用数据分开统计。
+        </p>
+      </section>
+      <div id="notice" role="status" hidden></div>
+    </main>
+    <nav aria-label="主导航">
+      <div>
+        <button data-page="overview" aria-current="page">
+          <svg><use href="#dash" /></svg>仪表盘
+        </button>
+        <button data-page="proxy" id="proxyNav" hidden>
+          <svg><use href="#world" /></svg>代理
+        </button>
+        <button data-page="config">
+          <svg><use href="#file" /></svg>配置
+        </button>
+        <button data-page="tools">
+          <svg><use href="#tune" /></svg>设置
+        </button>
+      </div>
+    </nav>
+    <div id="options" hidden>
+      <button id="dismissOptions" aria-label="关闭" tabindex="-1"></button>
+      <div
+        class="sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="sheetTitle"
+      >
+        <div class="inline">
+          <h2 id="sheetTitle"></h2>
+          <button id="closeSettings" class="round" aria-label="关闭面板">
+            <svg><use href="#close" /></svg>
+          </button>
+        </div>
+        <div id="sheetItems" class="stack"></div>
+      </div>
+    </div>
+  </body>
+</html>

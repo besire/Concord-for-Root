@@ -1,0 +1,44 @@
+name: Release
+"on":
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag matching module.prop (e.g. v0.1.0-alpha.9)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+      - name: Verify release version
+        run: |
+          version=$(sed -n 's/^version=//p' module/module.prop)
+          [[ -n "$version" && "$TAG" == "v$version" ]]
+      - uses: ./.github/actions/build
+      - name: Publish verified artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          case "$TAG" in
+            *-alpha*|*-beta*|*-rc*) flags+=(--prerelease) ;;
+          esac
+          cd dist
+          sha256sum -c SHA256SUMS
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Concord for Root $TAG" "${flags[@]}" \
+            --notes "GPL-3.0-or-later. Install the arm64 ZIP. The matching -source.zip includes the pinned Concord source archive, Cargo lockfiles and build scripts. See TESTING.md for build instructions." \
+            Concord-for-Root-*-arm64.zip Concord-for-Root-*-source.zip \
+            Concord-Preview.html SHA256SUMS build.json

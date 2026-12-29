@@ -1,0 +1,65 @@
+name: 故障报告
+description: 反馈安装、代理、DNS、恢复或 WebUI 问题
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **这里是公开页面。严禁粘贴订阅链接、节点地址、密码、令牌或完整配置！**
+        请先删除日志和截图中的个人信息、设备序列号、IP、域名、应用名单和节点名称。
+  - type: input
+    id: version
+    attributes:
+      label: Concord for Root 版本
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 手机品牌与型号（不要填写序列号）
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android 与 ROM 版本
+    validations:
+      required: true
+  - type: input
+    id: manager
+    attributes:
+      label: KernelSU、SukiSU 或 APatch 及版本
+    validations:
+      required: true
+  - type: input
+    id: kernel
+    attributes:
+      label: 内核版本
+      description: 只提供 `uname -r` 的输出。无法获取时请填写未知。
+    validations:
+      required: true
+  - type: input
+    id: iptables
+    attributes:
+      label: 防火墙版本与后端
+      description: 请提供 `iptables -V` 和 `ip6tables -V` 的输出。
+  - type: textarea
+    id: inspect
+    attributes:
+      label: ctl inspect 脱敏结果
+      description: 仅摘录 running、capture、hits、privateDns 和错误摘要。严禁粘贴原始 JSON、订阅链接、节点地址或密码。
+      render: text
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤、预期与实际结果
+      description: 请注明网络类型、代理范围、DNS 模式和复现频率。
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 公开前检查
+      options:
+        - label: 已检查正文和附件，确认没有订阅链接、节点地址、密码或其他隐私信息。
+          required: true

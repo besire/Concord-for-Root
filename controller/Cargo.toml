@@ -1,0 +1,28 @@
+[package]
+name = "concord-control"
+version = "0.1.0-alpha.9"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+anyhow = "1.0.104"
+base64 = "0.22.1"
+concord-share-links = { path = "share-links" }
+flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }
+granit-parser = { version = "2.0.0", default-features = false, features = ["std"] }
+httparse = "1.10.1"
+libc = "0.2.191"
+regex = "1.13.1"
+# Use the exact TLS implementation shipped with the verified Concord archive.
+rustls = { path = ".rustls-source", version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["raw_value"] }
+sha2 = "0.10.9"
+url = "2.5.9"
+
+[profile.release]
+strip = true
+codegen-units = 1
+lto = "thin"
+opt-level = "s"

@@ -1,0 +1,203 @@
+//! Synthesise one local-only runtime profile for startup, reload and recovery.
+use super::owns_ports;
+use crate::{
+    Controller, config,
+    network::{Target, read_session},
+    pause,
+    settings::SETTINGS,
+};
+use anyhow::{Result, anyhow, bail, ensure};
+use serde_json::{Value, json};
+
+pub(super) const EGRESS: &str = "CFR-DNS-EGRESS";
+const DIRECT_DOH: &str = "https://223.5.5.5/dns-query";
+
+fn dns_overlay(ctl: &Controller, doc: &mut Value, target: &Target) -> Result<()> {
+    let layout = config::layout(doc)?;
+    let nodes = doc["proxies"]
+        .as_array()
+        .ok_or_else(|| anyhow!("设备 DNS 需要代理节点"))?;
+    let names: Vec<_> = nodes
+        .iter()
+        .filter(|n| {
+            !matches!(
+                n["type"].as_str(),
+                Some("direct" | "reject" | "dns" | "pass" | "compatible")
+            )
+        })
+        .filter_map(|n| n["name"].as_str())
+        .collect();
+    ensure!(!names.is_empty(), "设备 DNS 需要代理节点");
+    ensure!(
+        !nodes
+            .iter()
+            .any(|n| matches!(n["name"].as_str(), Some("CFR-DNS" | EGRESS)))
+            && !layout
+                .groups
+                .iter()
+                .any(|g| matches!(g.name.as_str(), "CFR-DNS" | EGRESS)),
+        "内部 DNS 名称冲突"
+    );
+    let picks = config::saved_choices(&ctl.store)?;
+    let mut key = if config::mode_of(doc) == "global" {
+        "GLOBAL"
+    } else {
+        layout.entry()
+    };
+    for _ in 0..layout.groups.len() {
+        let Some(g) = layout.groups.iter().find(|g| g.name == key) else {
+            break;
+        };
+        // Follow a pure proxy group directly so automatic and manual changes take effect.
+        if !g.members.is_empty() && g.members.iter().all(|m| names.contains(&m.as_str())) {
+            break;
+        }
+        let Some(next) = picks
+            .get(key)
+            .filter(|n| g.members.contains(n))
+            .or(g.default_selected.as_ref())
+            .or(g.members.first())
+        else {
+            break;
+        };
+        key = next;
+    }
+    let valid = names.contains(&key)
+        || layout.groups.iter().any(|g| {
+            g.name == key
+                && !g.members.is_empty()
+                && g.members.iter().all(|m| names.contains(&m.as_str()))
+        });
+    let via = if valid { key } else { names[0] };
+    // Keep the initial choice first. Live changes of mixed groups can switch
+    // this selector without closing listeners or reloading all providers.
+    let mut exits = vec![via.to_owned()];
+    exits.extend(names.iter().filter(|n| **n != via).map(|n| n.to_string()));
+    exits.extend(
+        layout
+            .groups
+            .iter()
+            .filter(|g| {
+                g.name != via
+                    && !g.members.is_empty()
+                    && g.members.iter().all(|m| names.contains(&m.as_str()))
+            })
+            .map(|g| g.name.clone()),
+    );
+    doc["proxies"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name":"CFR-DNS","type":"dns"}));
+    doc["proxy-groups"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name":EGRESS,"type":"select","hidden":true,"proxies":exits}));
+    doc["ipv6"] = true.into();
+    for (name, addr) in [("CFR-DNS4", "127.0.0.1"), ("CFR-DNS6", "::1")] {
+        doc["listeners"].as_array_mut().unwrap().push(json!({"name":name,"type":"tproxy","listen":addr,"port":target.resolver_port(),"udp":true,"proxy":"CFR-DNS"}));
+    }
+    let mut policy = json!({"+.cn":[DIRECT_DOH]});
+    let cn = &doc["rule-providers"]["cn"];
+    if cn["behavior"] == "domain"
+        && cn["format"] == "mrs"
+        && cn["url"].as_str().is_some_and(|u| {
+            u.to_ascii_lowercase()
+                .starts_with("https://raw.githubusercontent.com/metacubex/meta-rules-dat/")
+                && u.ends_with("/geosite/cn.mrs")
+        })
+        && layout.rules.iter().any(|r| r == "RULE-SET,cn,DIRECT")
+    {
+        policy["rule-set:cn"] = json!([DIRECT_DOH]);
+    }
+    doc["dns"] = json!({"enable":true,"ipv6":true,"enhanced-mode":"redir-host",
+        "use-hosts":true,"use-system-hosts":false,"respect-rules":false,
+        "default-nameserver":[DIRECT_DOH],"proxy-server-nameserver":[DIRECT_DOH],
+        "nameserver":["https://1.1.1.1/dns-query#CFR-DNS-EGRESS"],"nameserver-policy":policy});
+    doc["hosts"] = json!(target.filter.host_map()?);
+    Ok(())
+}
+
+impl Controller {
+    pub(crate) fn overlay(&self, bytes: &[u8], target: &Target) -> Result<Vec<u8>> {
+        config::rewrite(bytes, |doc| {
+            doc["tproxy-port"] = target.proxy_port().into();
+            doc["listeners"] = json!([]);
+            if target.ipv6 {
+                doc["ipv6"] = true.into();
+                doc["listeners"] = json!([{"name":"CFR-V6","type":"tproxy","listen":"::1","port":target.proxy_port(),"udp":true}]);
+            }
+            if target.dns == "device" {
+                dns_overlay(self, doc, target)?;
+            }
+            if !self.store.exists(SETTINGS) && doc["sniffer"]["enable"] == true {
+                doc["sniffer"]["override-destination"] = (target.dns != "device").into();
+            }
+            // A domain-only private rule set cannot prove the SOCKS echo route.
+            if let Some(rules) = doc["rules"].as_array_mut()
+                && rules.iter().any(|r| r == "RULE-SET,private,DIRECT")
+            {
+                rules.insert(0, json!("IP-CIDR,127.0.0.1/32,DIRECT,no-resolve"));
+            }
+            Ok(())
+        })
+    }
+
+    pub fn ready(&self, target: &Target) -> Result<()> {
+        let mut ports = vec![target.proxy_port()];
+        let mut six = Vec::new();
+        if target.ipv6 {
+            six.push(target.proxy_port());
+        }
+        if target.dns == "device" {
+            ports.push(target.resolver_port());
+            six.push(target.resolver_port());
+        }
+        for _ in 0..20 {
+            if let Some(pid) = self.pid()
+                && (six.is_empty()
+                    || owns_ports(pid, "tcp6", &six) && owns_ports(pid, "udp6", &six))
+                && owns_ports(pid, "tcp", &ports)
+                && owns_ports(pid, "udp", &ports)
+            {
+                return Ok(());
+            }
+            pause();
+        }
+        bail!("透明代理 TCP 或 UDP 端口未就绪，检查双栈支持、权限与端口占用")
+    }
+
+    pub fn reload(&self, bytes: &[u8]) -> Result<()> {
+        if let Some(session) = read_session(&self.store)? {
+            ensure!(session.ready, "请先结束接管");
+            self.apply_config(&self.overlay(bytes, &session.target)?, false)?;
+            self.ready(&session.target)
+        } else {
+            self.apply_config(bytes, false)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::TestDir;
+    #[test]
+    fn dual_dns_is_local_and_bootstraps_independently() -> Result<()> {
+        let dir = TestDir::new();
+        let ctl = Controller::new(dir.store.clone(), dir.store.path("bin/ctl"));
+        let target = Target {
+            dns: "device".into(),
+            ipv6: true,
+            ..Default::default()
+        };
+        let bytes=b"proxies: [{name: A, type: socks5}]\nproxy-groups: [{name: Main, type: select, proxies: [DIRECT, A]}]\nrules: [\"MATCH,Main\"]\n";
+        let d = config::decode(&ctl.overlay(bytes, &target)?)?;
+        assert_eq!(d["listeners"].as_array().unwrap().len(), 3);
+        assert_eq!(d["listeners"][1]["listen"], "127.0.0.1");
+        assert_eq!(d["listeners"][2]["listen"], "::1");
+        assert_eq!(d["dns"]["proxy-server-nameserver"][0], DIRECT_DOH);
+        assert_eq!(d["proxy-groups"][1]["proxies"][0], "A");
+        assert!(d["dns"]["listen"].is_null());
+        Ok(())
+    }
+}

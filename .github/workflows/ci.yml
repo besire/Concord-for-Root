@@ -1,0 +1,41 @@
+name: CI
+"on": [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # tools/controller.sh runs fmt, host and Android Clippy, and Rust tests.
+      - uses: ./.github/actions/build
+      - name: Linux controller contracts
+        run: |
+          source tools/rust_env.sh
+          export NO_PROXY='*' no_proxy='*'
+          # Noble can restrict unprivileged namespaces. Keep all tests in their own netns.
+          if ! unshare -Urn true; then
+            key=kernel.apparmor_restrict_unprivileged_userns
+            prior=$(sysctl -n "$key")
+            trap 'sudo sysctl -q -w "$key=$prior"' EXIT
+            sudo sysctl -q -w "$key=0"
+          fi
+          for suite in smoke settings_test bridge_test cli_contract_test core_contract_test \
+              profile_contract_test probe_contract_test stream_contract_test planned_choice_test \
+              subscription_cli_test subscription_links_test subscription_race_test; do
+            echo "::group::$suite"
+            unshare -Urn bash -ec 'ip link set lo up; python3 -B -u "tools/$1.py"' _ "$suite"
+            echo "::endgroup::"
+          done
+      - name: Offline WebUI in Chromium
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ui"
+          source "$RUNNER_TEMP/ui/bin/activate"
+          python -m pip install playwright==1.66.1
+          python -m playwright install --with-deps chromium --only-shell
+          python -B tools/ui_test.py
+          python -B tools/ui_subscription_test.py
