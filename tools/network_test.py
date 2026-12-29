@@ -1253,7 +1253,21 @@ def test(d):
         send("choose", json.dumps({"group": "PROXY", "name": "B"}))
         request(selected, True, False, node=True)
         crash_without_panel(home, "core", snapshot, initial)
-        launch(mod / "service.sh")
+        # Simulate an upgrade taking more than two minutes to unlock profiles.
+        getprop = d / "system/bin/getprop"
+        getprop.write_text(
+            """#!/bin/sh
+read n < /run/waits
+echo $((n + 1)) > /run/waits
+[ "$n" -ge 121 ] && echo 1
+"""
+        )
+        getprop.chmod(0o755)
+        waits = d / "run/waits"
+        waits.write_text("0\n")
+        launch("-c", 'sleep() { :; }; . "$0"', mod / "service.sh")
+        assert waits.read_text() == "122\n"
+        getprop.unlink()
         assert run("status")["capture"]["count"] == 1
         request(selected, True, False, node=True)
         request(other, False, False)
