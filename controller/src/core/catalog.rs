@@ -168,6 +168,11 @@ impl Controller {
             old.kind == "Selector" || old.fixed.is_some(),
             "此策略组由核心自动选择"
         );
+        let connections = if old.now != name && self.opts.disconnect {
+            self.group_connections(key)?
+        } else {
+            Vec::new()
+        };
         self.call("PUT", &path(key), Some(&json!({"name":name})))?;
         ensure!(
             self.read_group(key)
@@ -175,8 +180,8 @@ impl Controller {
             "切换未生效"
         );
         self.sync_choice()?;
-        if old.now != name && self.opts.disconnect {
-            self.call("DELETE", "/connections", None)
+        for id in connections {
+            self.call("DELETE", &format!("/connections/{id}"), None)
                 .map_err(|_| anyhow!("节点已切换，断开旧连接失败"))?;
         }
         Ok(())

@@ -25,7 +25,7 @@ DEFAULTS = {
     "autoRestart": False,
     "privateProxy": False,
     "resume": True,
-    "disconnect": False,
+    "disconnect": True,
     "timeout": 2200,
     "site": "google",
     "dohDomestic": ["https://223.5.5.5/dns-query", "https://1.12.12.12/dns-query"],

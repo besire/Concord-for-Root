@@ -172,7 +172,7 @@ mod tests {
         )?;
         config::command(&ctl, "sample", b"")?;
         let initial = ctl.store.read(ACTIVE)?;
-        ctl.change_preferences(br#"{"disconnect":true}"#)?;
+        ctl.change_preferences(br#"{"disconnect":false}"#)?;
         assert_eq!(ctl.store.read(ACTIVE)?, initial);
         let invalid = br#"proxies: broken [no"#;
         assert!(ctl.replace_checked(invalid, &initial).is_err());

@@ -143,6 +143,7 @@ impl Preferences {
     pub fn defaults() -> Self {
         Self {
             resume: true,
+            disconnect: true,
             timeout: 2200,
             site: "google".into(),
             doh_domestic: domestic(),

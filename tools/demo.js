@@ -107,7 +107,7 @@ const mockKSU = (() => {
     resume: true,
     autoRestart: false,
     privateProxy: false,
-    disconnect: false,
+    disconnect: true,
     timeout: 2200,
     site: "google",
   };
@@ -477,8 +477,8 @@ const mockKSU = (() => {
       const { group, name, revision } = JSON.parse(data);
       if (revision !== groupRevision() || !groups[group]?.all.includes(name))
         return reply({ error: "配置、选择或服务状态已变化，请刷新后重试" });
-      if (live && settings.disconnect && groups[group].now !== name)
-        closed = new Set(["1", "2", "3"]);
+      if (live && settings.disconnect && groups[group].now !== name && snapshot().entry === group)
+        closed.add("1").add("2");
       groups[group].now = name;
       pickRevision++;
     }

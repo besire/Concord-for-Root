@@ -262,7 +262,8 @@ def edits(ctl, api):
             ),
         }
     )
-    state = ctl("preferences", {"disconnect": True})
+    state = ctl("status")
+    assert state["settings"]["disconnect"]
     assert state["supervised"] and state["running"] and state["outbound"] == "A"
     assert {k: state[k] for k in ("up", "down", "memory", "connectionCount")} == {
         "up": 70,
@@ -276,12 +277,22 @@ def edits(ctl, api):
         return 204, b""
 
     api.routes["PUT", "/proxies/PROXY"] = (0, select)
-    api.routes["DELETE", "/connections"] = (500, {})
+    flows = [{"id": str(i), "chains": ["DIRECT"]} for i in range(203)]
+    flows[1]["chains"] = ["A", "PROXY-OTHER"]
+    flows[2]["chains"] = ["A", "PROXY", "GLOBAL"]
+    flows[202]["chains"] = ["A", "PROXY"]
+    api.routes["GET", "/connections"] = (200, {"connections": flows})
+    api.routes["DELETE", "/connections/2"] = (204, b"")
+    api.routes["DELETE", "/connections/202"] = (500, {})
     req = {"group": "PROXY", "name": "B"}
     ctl("choose", req, error="节点已切换，断开旧连接失败")
     assert ctl("status")["outbound"] == "B"
     assert ctl("choose", req)["outbound"] == "B"
-    assert api.calls.count(("DELETE", "/connections", True)) == 1
+    ctl("preferences", {"disconnect": False})
+    assert ctl("choose", dict(req, name="A"))["outbound"] == "A"
+    assert [path for op, path, _ in api.calls if op == "DELETE"] == [
+        "/connections/2", "/connections/202"
+    ]
 
     active = ctl.home / "active.yaml"
     original = file_snapshot(active)

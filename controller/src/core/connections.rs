@@ -87,6 +87,17 @@ impl Controller {
     pub fn connections(&self) -> Result<Value> {
         Ok(self.get::<View>("/connections")?.project())
     }
+    pub(super) fn group_connections(&self, group: &str) -> Result<Vec<u64>> {
+        let flows = self
+            .get::<View>("/connections")?
+            .connections
+            .unwrap_or_default();
+        flows
+            .into_iter()
+            .filter(|f| f.chains.iter().flatten().any(|name| name == group))
+            .map(|f| Ok(f.id.parse()?))
+            .collect()
+    }
     pub fn close_flows(&self, data: &[u8]) -> Result<Value> {
         self.call("DELETE", &target(data)?, None)?;
         self.connections()
