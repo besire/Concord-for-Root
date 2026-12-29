@@ -15,4 +15,11 @@ if [ -x /system/bin/getprop ] && [ -f /data/adb/concord_root/enabled ]; then
     left=$((left - 1))
   done
 fi
-disabled || "$MODDIR/bin/ctl" boot >/dev/null
+# Wait outside ctl so a stop can revoke the boot intent between attempts.
+for delay in 0 1 3 10; do
+  [ "$delay" = 0 ] || sleep "$delay"
+  disabled && exit 0
+  "$MODDIR/bin/ctl" boot >/dev/null && exit 0
+  [ -f /data/adb/concord_root/enabled ] || exit 1
+done
+exit 1

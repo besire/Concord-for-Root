@@ -161,7 +161,6 @@ fn attach_target(
         return false;
     }
     if network::attach(store, &mut fresh, run).is_err() {
-        let _ = store.remove(network::CAPTURE_FILE);
         return false;
     }
     if network::verify_policy(&fresh, run).is_err()
@@ -281,6 +280,28 @@ mod tests {
         owner.join().unwrap();
         Ok(())
     }
+    #[test]
+    fn failed_reattach_keeps_unfinished_rollback() -> anyhow::Result<()> {
+        use crate::network::{RunError, Target, read_session};
+        let dir = TestDir::new();
+        let target = Target {
+            users: vec![0],
+            ..Default::default()
+        };
+        let run = |tool: &str, args: &[&str]| match (tool, args) {
+            ("ip", [_, "rule", "show"]) => Ok("0: from all lookup local".into()),
+            ("ip", [_, "rule", "add", ..] | [_, "route", "del", ..]) => {
+                Err(RunError::with_output("permission denied"))
+            }
+            _ => Ok(String::new()),
+        };
+        assert!(!attach_target(&dir.store, target, &run));
+        let saved = read_session(&dir.store)?.unwrap();
+        assert!(!saved.ready);
+        assert_eq!(saved.count, 2);
+        Ok(())
+    }
+
     #[test]
     fn repair_session_rebuilds_after_netd_wipe() -> anyhow::Result<()> {
         use crate::network::{CAPTURE_FILE, Identity, RunError, Session, Target, read_session};

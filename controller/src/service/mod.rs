@@ -15,6 +15,7 @@ use std::fs::File;
 #[derive(Clone, Copy)]
 pub enum Start<'a> {
     Manual,
+    Boot,
     Recovery(&'a Lease),
 }
 
