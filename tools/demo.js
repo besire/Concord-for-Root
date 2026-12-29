@@ -111,7 +111,9 @@ const mockKSU = (() => {
     timeout: 2200,
     site: "google",
   };
-  let paused = false,
+  const wifi = '家里, "客厅" 5G';
+  let wifiPaused = false,
+    paused = false,
     closed = new Set(),
     rulesBack = null;
   const customRules = new Map();
@@ -184,6 +186,7 @@ const mockKSU = (() => {
       configured: !!active,
       settings,
       paused,
+      wifiPaused,
       address: "127.0.0.1:" + settings.ports.mixed,
       connectionCount: live ? 3 - closed.size : 0,
       enabled: live,
@@ -194,7 +197,8 @@ const mockKSU = (() => {
       entry,
       outbound: live ? outbound : undefined,
       planned: !live && active ? { name: outbound } : undefined,
-      access,
+      access: { ...access, wifiPause: undefined },
+      wifiConfigured: !!access.wifiPause?.length,
       profiles: profiles.map((p) => ({
         ...p,
         overrides: (customRules.get(p.id) || []).length,
@@ -264,6 +268,8 @@ const mockKSU = (() => {
           }),
         470,
       );
+    if (action === "wifi-list") return reply({ names: access.wifiPause || [] });
+    if (action === "wifi-current") return reply({ name: wifi });
     if (action === "history") return reply({ events });
     if (action === "clear-history") {
       events = [];
@@ -395,7 +401,8 @@ const mockKSU = (() => {
     }
     if (action === "pause") paused = true;
     if (["restore", "resume", "start", "stop", "restart"].includes(action))
-      paused = false;
+      paused = wifiPaused = ["start", "restart"].includes(action) &&
+        access.network === "apps" && !!access.wifiPause?.includes(wifi);
     if (action === "disconnect") {
       const q = JSON.parse(data);
       if (q.all) closed = new Set(["1", "2", "3"]);

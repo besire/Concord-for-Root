@@ -532,6 +532,9 @@ impl Controller {
                     ips.sort_unstable();
                     Ok(ips)
                 };
+                let mut wifi = network::read_access(&ctl.store)
+                    .ok()
+                    .and_then(|p| p.matched_wifi());
                 let mut before = addresses().unwrap_or_default();
                 let mut failures = 0;
                 let mut lost_target = None;
@@ -548,6 +551,9 @@ impl Controller {
                         lost_target = None;
                         failures = 0;
                         continue;
+                    }
+                    if delay.is_none() {
+                        let _ = ctl.check_wifi(&mut wifi);
                     }
                     let result = ctl.store.lock(NETWORK_LOCK).and_then(|_lock| {
                         check_routes(&ctl, &mut lost_target, &network::system_run)

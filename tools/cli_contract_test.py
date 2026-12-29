@@ -241,6 +241,13 @@ def access(ctl):
         "allow": ["z.test", "a.test", "z.test"],
         "deny": ["a.test", "b.test", "b.test"],
     }
+    names = [' 家里, "客厅" 5G ', "公司"]
+    saved = ctl("access", {**good, "wifiPause": names})
+    assert saved["wifiConfigured"] and ctl("wifi-list")["names"] == names
+    for view in [saved, ctl("status"), ctl("history")]:
+        assert "家里" not in str(view)
+    ctl("access", {**good, "network": "apps", "protect": True, "wifiPause": names},
+        error="异常阻断与 Wi-Fi 自动暂停不能同时启用")
     expected = {**good, "allow": ["a.test", "z.test"], "deny": ["a.test", "b.test"]}
     for mode in ("include", "exclude"):
         expected["mode"] = mode

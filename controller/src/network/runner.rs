@@ -59,7 +59,8 @@ pub fn system_run(name: &str, args: &[&str]) -> Result<String, RunError> {
             command.args(["-w", "2", "--noflush"]);
             rules.as_bytes()
         }
-        ("settings", ["get", "global", "private_dns_mode"])
+        ("dumpsys", ["wifi"])
+        | ("settings", ["get", "global", "private_dns_mode"])
         | ("cmd" | "ip" | "iptables" | "ip6tables", _) => {
             command.args(args);
             &[][..]

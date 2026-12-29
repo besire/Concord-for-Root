@@ -168,7 +168,7 @@ impl Controller {
         network::commit_protection(store, protect, staged, writer.run)
     }
 
-    pub fn pause_service(&self) -> Result<()> {
+    pub fn pause_service(&self, reason: &[u8]) -> Result<()> {
         ensure!(self.store.exists(CAPTURE_FILE), "当前没有应用接管");
         let owner = self.writer()?;
         ensure!(
@@ -176,7 +176,7 @@ impl Controller {
             "当前没有应用接管"
         );
         owner.cleanup(true)?;
-        self.store.save(PAUSED, b"1")?;
+        self.store.save(PAUSED, reason)?;
         network::release_protection(&self.store, owner.run)
     }
 }

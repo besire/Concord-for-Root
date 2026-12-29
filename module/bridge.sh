@@ -4,7 +4,7 @@ set -eu
 umask 077
 ctl=${0%/*}/bin/ctl
 case "$1" in
-  status|backup|sample|start|stop|rollback|probe|inspect|apps|groups|connections|restart|reload|flush-dns|pause|resume|restore|history|clear-history|checks|log-tail) exec "$ctl" "$1" ;;
+  status|backup|sample|start|stop|rollback|probe|inspect|wifi-list|wifi-current|apps|groups|connections|restart|reload|flush-dns|pause|resume|restore|history|clear-history|checks|log-tail) exec "$ctl" "$1" ;;
   watch|unwatch)
     case "${2:-}" in ''|*[!0-9a-f]*) exit 2 ;; esac
     [ "${#2}" -eq 32 ] || exit 2

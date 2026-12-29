@@ -80,6 +80,7 @@ function planKey(plan) {
     plan.network,
     !!plan.ipv6,
     !!plan.protect,
+    plan.wifiPause || [],
     plan.enabled,
     plan.mode,
     [...plan.allow].sort(),
@@ -486,12 +487,19 @@ function familiesOf(p) {
   return p.ipv6 ? "IPv4 + IPv6" : "IPv4";
 }
 function protectionSetup(plan) {
+  if (plan.wifiPause?.length) return "wifi";
   if (!plan.enabled || plan.mode !== "include" || !plan.allow.length)
     return "apps";
   if (manager.totalFilter(plan)) return "filters";
   return "";
 }
 function explainProtection(target) {
+  if (target === "wifi")
+    return sheet("请先清空 Wi-Fi 名单", [
+      "自动暂停会允许应用直连，不能与异常阻断同时启用。",
+      ["编辑名单", () => $("wifiPause").focus()],
+      ["取消"],
+    ]);
   if (target === "apps") {
     return sheet("请先设置白名单", [
       "异常阻断只保护白名单中的应用。请至少选择一个应用并保存，再回来开启。",
@@ -517,6 +525,9 @@ function paintNetwork() {
   const local = draft.network === "loopback";
   for (const b of $all("[data-network]"))
     press(b, draft.network === b.dataset.network);
+  $("wifiForm").hidden = local;
+  $("wifiPause").disabled = $("addWifi").disabled = !!draft.protect || busy || loading;
+  $("wifiConflict").hidden = !draft.protect;
   $("dnsForm").hidden = $("ipv6Form").hidden = local;
   $("useIPv6").setAttribute("aria-checked", String(!!draft.ipv6));
   $("protect").setAttribute("aria-checked", String(!!draft.protect));
@@ -531,6 +542,7 @@ function paintNetwork() {
         : {
             apps: "防止应用在代理中断后直接联网。点此设置白名单。",
             filters: "请先关闭网络过滤中的直连例外。",
+            wifi: "请先清空 Wi-Fi 自动暂停名单。",
           }[protectionSetup(draft)] ||
           "核心退出后默认恢复直连。开启后阻止白名单应用绕过核心。",
   );
@@ -551,6 +563,41 @@ function paintNetwork() {
             : " TCP 和 UDP。回环、常见局域网和系统服务保留原路径。"),
   );
 }
+async function loadWifi() {
+  $("wifiPause").value = "";
+  if (!state.wifiConfigured) return;
+  const id = generation;
+  loading = true;
+  try {
+    const { names } = await command("wifi-list");
+    if (id !== generation) return;
+    draft.wifiPause = names;
+    baseline = planKey({ ...currentPlan(), wifiPause: names });
+    $("wifiPause").value = names.join("\n");
+    loading = false;
+    paintNetwork();
+  } catch (err) {
+    if (id === generation) notice(err.message);
+  }
+}
+$("wifiPause").oninput = () => {
+  draft.wifiPause = $("wifiPause").value.split("\n").filter(Boolean);
+  paintNetwork();
+};
+$("addWifi").onclick = async () => {
+  const id = generation;
+  try {
+    const { name } = await command("wifi-current");
+    if (id !== generation || $("wifiPause").disabled) return;
+    if (!name) return notice("未读到当前 Wi-Fi 名称，请手动填写");
+    const names = draft.wifiPause || [];
+    if (names.includes(name)) return notice("当前 Wi-Fi 已在名单中");
+    $("wifiPause").value = [...names, name].join("\n");
+    $("wifiPause").oninput();
+  } catch (err) {
+    notice(err.message);
+  }
+};
 $("useIPv6").onclick = () => {
   if (busy) return;
   if (draft.ipv6) delete draft.ipv6;
@@ -1444,6 +1491,7 @@ function serviceInfo() {
   else if (recovering) status = "恢复中";
   else if (blocked) status = "阻断中";
   else if (s.networkFault || routeFault) status = "需要检查";
+  else if (live && s.wifiPaused) status = "因 Wi-Fi 名称已暂停";
   else if (live) status = s.paused ? "已暂停接管" : "运行中";
   else if (s.supervised) status = "未就绪";
   else if (s.fault) status = "异常";
@@ -1861,6 +1909,7 @@ function show(id) {
   stopSampling();
   clearTimeout(toast);
   $("notice").hidden = true;
+  if (from === "network") $("wifiPause").value = "";
   if (from === "flows") {
     flows = [];
     flowCount = 0;
@@ -1902,6 +1951,7 @@ function show(id) {
       appError = "";
       loadApps();
     } else if (id === "network") {
+      loadWifi();
       $("dns").value = draft.dns;
       paintNetwork();
     }
@@ -2063,6 +2113,8 @@ async function update(action, data) {
   let message = "",
     success = false;
   try {
+    if (action === "access" && state.wifiConfigured && page !== "network")
+      data = JSON.stringify({ ...draft, wifiPause: (await command("wifi-list")).names });
     const next = await command(action, data);
     if (read && (ticket !== statusId || id !== generation)) return false;
     // An external service transition invalidates a previous success toast

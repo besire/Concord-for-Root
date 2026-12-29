@@ -520,7 +520,7 @@
             ><button
               class="row"
               data-page="network"
-              data-match="DNS IPv4 IPv6 TProxy 透明代理 接管 系统解析 hosts 域名映射 备用 上游 异常阻断 断网保护 防泄漏 防绕过 白名单 kill switch"
+              data-match="DNS IPv4 IPv6 TProxy 透明代理 接管 系统解析 Wi-Fi WiFi 名称 自动暂停 hosts 域名映射 备用 上游 异常阻断 断网保护 防泄漏 防绕过 白名单 kill switch"
             >
               <span class="emblem"
                 ><svg aria-hidden="true"><use href="#world" /></svg></span
@@ -681,7 +681,7 @@
       <section hidden id="backup">
         <div class="surface form">
           <h2>备份设置</h2>
-          <p>导出模块设置、应用名单、每份配置的名称和本地规则。不含订阅地址、节点、密码和控制密钥。</p>
+          <p>导出模块设置、应用名单、Wi-Fi 名称名单、每份配置的名称和本地规则。请妥善保管备份。不含订阅地址、节点、密码和控制密钥。</p>
           <p>JSON 文件保存在 /sdcard/Download/，其中包含应用包名和自定义域名，请妥善保管。</p>
           <button id="exportBackup" class="primary">导出 JSON</button>
           <p id="backupResult" role="status" hidden></p>
@@ -1473,6 +1473,13 @@
             </p>
             <p>核心退出后保持阻断。暂停、停止服务或卸载模块会解除阻断。</p>
           </div>
+        </div>
+        <div id="wifiForm" class="surface form">
+          <h2><label for="wifiPause">按 Wi-Fi 名称暂停接管</label></h2>
+          <p id="wifiHint">每行一个名称。连上后允许直连，离开后自动恢复，核心保持运行。保存后在下次网络变化或启动时检查。</p>
+          <textarea id="wifiPause" rows="2" spellcheck="false" autocomplete="off"></textarea>
+          <button id="addWifi" class="tonal">加入当前 Wi-Fi</button>
+          <p id="wifiConflict" hidden>请先关闭异常阻断，再设置自动暂停。</p>
         </div>
         <div id="dnsForm" class="surface form">
           <h2>

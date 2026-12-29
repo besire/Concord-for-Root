@@ -13,6 +13,9 @@ impl Controller {
             "supervised":supervised,"address":local(self.opts.ports.mixed).to_string(),
             "settings":self.opts,"paused":store.exists(PAUSED)&&supervised,
         });
+        if supervised && store.read(PAUSED).is_ok_and(|reason| reason == WIFI_PAUSE) {
+            out["wifiPaused"] = true.into();
+        }
         if Lease::current(store, now()).is_some() && self.restart_wanted() {
             out["recovering"] = true.into();
         }
@@ -87,7 +90,13 @@ impl Controller {
         }
         config::describe_profiles(store, &mut out);
         match network::read_access(store) {
-            Ok(plan) => out["access"] = json!(plan),
+            Ok(mut plan) => {
+                if !plan.wifi_pause.is_empty() {
+                    out["wifiConfigured"] = true.into();
+                    plan.wifi_pause.clear();
+                }
+                out["access"] = json!(plan);
+            }
             Err(e) => out["networkFault"] = e.to_string().into(),
         }
         self.describe_network(&mut out);
