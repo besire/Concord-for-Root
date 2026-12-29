@@ -81,10 +81,7 @@ pub(super) fn finish_batch(op: &Operation, run: &NetRun<'_>) -> Result<()> {
         tool,
         &["-w", "2", "-t", header.trim_start_matches('*'), "-S"],
     )?;
-    let present: HashSet<_> = dump
-        .lines()
-        .filter_map(|s| s.trim().strip_prefix("-N "))
-        .collect();
+    let present = declared_chains(&dump);
     let mut retry = vec![header];
     for line in lines {
         if let Some((_, chain)) = line.split_once(' ')
@@ -97,6 +94,17 @@ pub(super) fn finish_batch(op: &Operation, run: &NetRun<'_>) -> Result<()> {
         run(op.tool, &[&format!("{}\nCOMMIT\n", retry.join("\n"))])?;
     }
     Ok(())
+}
+
+pub(super) fn declared_chains(dump: &str) -> HashSet<&str> {
+    dump.lines()
+        .filter_map(|line| line.trim().strip_prefix("-N "))
+        .collect()
+}
+
+pub(super) fn foreign_jump(fields: &[&str], declared: &HashSet<&str>) -> bool {
+    matches!(fields, [.., "-j", name] if declared.contains(name)
+        && !name.starts_with("CFR_") && !name.starts_with("CFB_"))
 }
 
 /// Normalize only documented spelling differences. A missing RETURN, a
@@ -158,27 +166,22 @@ impl OwnerTable {
                 .or_default()
                 .push_front(canonical_rule(line));
         }
-        let mut declared = HashSet::new();
+        let declared = declared_chains(dump);
         for line in dump.lines() {
             let fields: Vec<_> = line.split_whitespace().collect();
             if fields.len() < 2 {
                 continue;
             }
             let chain = fields[1];
-            if fields[0] == "-N" && want.contains_key(chain) {
-                declared.insert(chain);
-            }
             if fields[0] != "-A" {
-                continue;
-            }
-            // HyperOS re-inserts this QoS jump ahead of our hooks on Wi-Fi association.
-            if chain == "OUTPUT" && fields.ends_with(&["-j", "tc_limiter_OUTPUT"]) {
                 continue;
             }
             if let Some(expected) = want.get_mut(chain) {
                 if expected.pop_front() != Some(canonical_rule(line)) {
                     return false;
                 }
+            } else if foreign_jump(&fields, &declared) {
+                continue;
             } else if let Some(required) = first.get_mut(chain).and_then(VecDeque::pop_front) {
                 if canonical_rule(line) != required {
                     return false;

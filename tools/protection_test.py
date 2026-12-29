@@ -100,6 +100,13 @@ def test(d):
         print("PASS IPv4 forwarded, unhandled IPv6 blocked, control and LAN preserved")
         guard = home / "protection.json"
         old = json.loads(guard.read_bytes())["ID"]
+        hooks = ("OUTPUT", "PREROUTING", "INPUT", "POSTROUTING")
+        for chain in hooks:
+            xt("-t", "mangle", "-I", chain, "-j", "OTHER_MODULE")
+        assert not run("inspect")["protection"]["blocked"]
+        assert json.loads(guard.read_bytes())["ID"] == old
+        for chain in hooks:
+            xt("-t", "mangle", "-D", chain, "-j", "OTHER_MODULE")
         xt6(
             "-t",
             "mangle",
