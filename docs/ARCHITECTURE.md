@@ -1,6 +1,6 @@
 # Concord for Root 的原生架构
 
-**0.1.0-alpha.9 · 单 ZIP · Android arm64**　从 [产品计划](../PLAN.md) 可以找到使用边界，首装验收见 [离线验证](../TESTING.md)。下面的源码路径相对 [controller/src](../controller/src)。
+**0.2.0-beta.1 · 单 ZIP · Android arm64**　从 [产品计划](../PLAN.md) 可以找到使用边界，首装验收见 [离线验证](../TESTING.md)。下面的源码路径相对 [controller/src](../controller/src)。
 
 手机只运行两个原生文件。独立的 Rust `concord` 负责数据转发。Rust `ctl` 只处理控制、读回和进程生命周期。稳态有三个进程，面板关闭后无需管理器继续运行。模块不安装管理 APK、常驻网页服务器、独立守护程序副本或定时扫描服务。
 
@@ -54,7 +54,7 @@ flowchart TD
 |---|---|---|
 | 启用意图 | `enabled`、`paused`、`settings.json`、`access.json` | 手动启动完成接管与读回后发布启用标记。停止先撤销意图。暂停保留意图和核心。开机恢复、异常重试和应用过滤分别由 `resume`、`autoRestart`、`access.enabled` 控制。 |
 | 运行事实 | `control.sock`、子 PID、`/proc` 的套接字归属、认证后的核心响应、`capture.json` 与 `protection.json` | 监督存在、核心可用、接管就绪、阻断仍在生效可以是不同的状态。按需执行 `inspect` 才会深查内核与计数。 |
-| 恢复资格 | `recovering.json` 中的 ID 与到期时间、`recoveries.json` 中的尝试时间 | 单次租约 120 秒。五分钟内最多尝试三次，按已使用的次数等待 1、3、10 秒。成功和失败均在实际尝试前记账。异常或损坏的预算不能当成空记录。 |
+| 恢复资格 | `recovering.json` 中的系统启动标识、租约 ID 与到期时间、`recoveries.json` 中的尝试时间 | 单次租约 120 秒。五分钟内最多尝试三次，按已使用的次数等待 1、3、10 秒。成功和失败均在实际尝试前记账。异常或损坏的预算不能当成空记录。 |
 | 诊断 | `fault`、`interrupted`、`protection.fault`、`events.json` | 记录故障和最近操作的时间、动作与结果。面板不接收核心密钥、订阅链接或原始日志。 |
 
 - **命令锁**　`control.lock` 串行化普通命令、配置变更和重试申请。初次、从未创建网络状态的只读查询只产生此锁。读取真实活跃状态时另行核验写权。

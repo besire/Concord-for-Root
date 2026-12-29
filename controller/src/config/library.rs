@@ -461,21 +461,44 @@ pub(crate) fn saved_choices(store: &Store) -> Result<BTreeMap<String, String>> {
     }
 }
 
-fn removed_choices(store: &Store, next: &[u8]) -> Result<BTreeMap<String, String>> {
+fn removed_choices(
+    store: &Store,
+    next: &[u8],
+    skipped: &[String],
+) -> Result<BTreeMap<String, String>> {
     let mut picks = saved_choices(store)?;
-    if !picks.is_empty() {
-        let previous = super::read_layout(&store.read(ACTIVE)?)?;
-        let proposed = super::read_layout(next)?;
-        picks.retain(|key, name| {
-            previous
-                .groups
-                .iter()
-                .any(|g| g.name == *key && g.members.contains(name))
-                && !proposed
-                    .groups
-                    .iter()
-                    .any(|g| g.name == *key && (g.dynamic || g.members.contains(name)))
-        });
+    if picks.is_empty() {
+        return Ok(picks);
+    }
+    let previous = super::read_layout(&store.read(ACTIVE)?)?;
+    picks.retain(|key, name| {
+        previous
+            .groups
+            .iter()
+            .any(|g| g.name == *key && g.members.contains(name))
+    });
+    for group in super::read_layout(next)?.groups {
+        let Some(pick) = picks.get(&group.name) else {
+            continue;
+        };
+        if group.members.contains(pick) {
+            picks.remove(&group.name);
+            continue;
+        }
+        if pick != "DIRECT" && group.kind == "select" {
+            let fallback = group
+                .default_selected
+                .as_ref()
+                .filter(|n| group.members.contains(n))
+                .or_else(|| group.members.first());
+            ensure!(
+                fallback.is_none_or(|n| n != "DIRECT"),
+                "已选节点下线后将改为直连，已保留原配置。请先切换节点再更新"
+            );
+        }
+        if group.dynamic && !skipped.contains(pick) {
+            picks.remove(&group.name);
+        }
     }
     Ok(picks)
 }
@@ -568,7 +591,7 @@ fn add(rt: &impl Runtime, req: Request, sample: bool, fetch: Fetch<'_>) -> Resul
         "配置过多，请先移除不用的配置"
     );
     if !item.link.is_empty() && !item.id.is_empty() && item.id == lib.active {
-        item.removed_choices = removed_choices(store, &source)?;
+        item.removed_choices = removed_choices(store, &source, &item.skipped)?;
     }
     item.record(rt, &source)?;
     if inactive {

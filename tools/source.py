@@ -24,6 +24,7 @@ def candidates():
     for name in [
         ".gitattributes",
         ".gitignore",
+        "CHANGELOG.md",
         "LICENSE",
         "PLAN.md",
         "README.md",
@@ -45,6 +46,7 @@ def candidates():
     ]:
         yield ROOT / name
     yield from (ROOT / ".github").rglob("*.yml")
+    yield from (ROOT / "controller/src/config/fixtures").glob("*.yaml")
     for f in (ROOT / "controller/src").rglob("*.rs"):
         assert not f.is_symlink() and f.resolve().is_relative_to(
             ROOT / "controller/src"

@@ -27,7 +27,7 @@
     "api": 24,
     "target": "aarch64-linux-android"
   },
-  "controller_cargo_lock_sha256": "d5903c3986d068c06c4b03a0b8dfc18658a6e48f73aacd283644de3c0033a2b9",
+  "controller_cargo_lock_sha256": "db220640baf78a6f8e4879cc5fd2df33c94bb24ebbd7acbd4df9abcf558ad67d",
   "preparation_sha256": "c745b40f2eda9daf28055503ef9bcb26fe78ed11acc6f9e21e26c1aae0f0bcab",
   "cargo_notices_sha256": "e73206e517befc089ee8c260b6c8c402d8d121da0d2b782d14b607e1bfd8c525",
   "boringssl": {

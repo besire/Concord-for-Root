@@ -185,7 +185,7 @@ impl Target {
         if !self.users.is_empty() || self.apps.is_empty() {
             return Ok(());
         }
-        let records = app_index(run, &android_users(run))?;
+        let records = app_index(run, &android_users(run)?)?;
         ensure!(
             self.apps
                 .iter()
@@ -316,9 +316,11 @@ struct AppRecord {
     system: bool,
 }
 
-fn android_users(run: &NetRun<'_>) -> Vec<u32> {
+fn android_users(run: &NetRun<'_>) -> Result<Vec<u32>> {
     let mut ids = vec![0];
-    for line in run("cmd", &["user", "list"]).unwrap_or_default().lines() {
+    let users = run("cmd", &["user", "list"])
+        .map_err(|_| anyhow!("无法读取已安装应用，请检查模块权限后刷新"))?;
+    for line in users.lines() {
         if let Some(id) = line
             .split_once("UserInfo{")
             .and_then(|(_, v)| v.split(':').next()?.parse().ok())
@@ -328,7 +330,7 @@ fn android_users(run: &NetRun<'_>) -> Vec<u32> {
     }
     ids.sort_unstable();
     ids.dedup();
-    ids
+    Ok(ids)
 }
 
 fn app_index(run: &NetRun<'_>, ids: &[u32]) -> Result<BTreeMap<String, AppRecord>> {
@@ -386,7 +388,7 @@ fn app_index(run: &NetRun<'_>, ids: &[u32]) -> Result<BTreeMap<String, AppRecord
 }
 
 pub fn list_apps(run: &NetRun<'_>) -> Result<Value> {
-    let ids = android_users(run);
+    let ids = android_users(run)?;
     let records = app_index(run, &ids)?;
     let mut normal = HashSet::new();
     for user in ids {
@@ -462,7 +464,7 @@ impl AccessPlan {
         if self.network == "loopback" {
             return Ok(Target::default());
         }
-        let mut users = android_users(run);
+        let mut users = android_users(run)?;
         let include = self.enabled && self.mode == "include";
         let selected = if include { &self.allow } else { &self.deny };
         let mut apps = Vec::new();

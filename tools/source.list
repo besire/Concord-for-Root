@@ -7,6 +7,7 @@
 .github/workflows/release.yml
 .github/workflows/sync-upstream.yml
 .gitignore
+CHANGELOG.md
 LICENSE
 PLAN.md
 README.md
@@ -17,8 +18,12 @@ controller/share-links/Cargo.toml
 controller/share-links/lib.rs
 controller/src/bin/ctl.rs
 controller/src/cli.rs
+controller/src/config/fixtures/chain.yaml
+controller/src/config/fixtures/providers.yaml
+controller/src/config/fixtures/quarantine.yaml
 controller/src/config/legacy.rs
 controller/src/config/library.rs
+controller/src/config/library/backup.rs
 controller/src/config/links.rs
 controller/src/config/metadata.rs
 controller/src/config/mod.rs
@@ -68,9 +73,11 @@ controller/src/service/mod.rs
 controller/src/service/scope.rs
 controller/src/service/start.rs
 controller/src/service/transaction.rs
+controller/src/service/wifi.rs
 controller/src/settings.rs
 controller/src/store.rs
 controller/src/subscription.rs
+controller/src/subscription/schedule.rs
 controller/src/subscription/tests.rs
 controller/src/subscription/tests/lifecycle.rs
 controller/src/uri.rs

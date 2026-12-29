@@ -581,6 +581,62 @@ fn update_from_static_to_provider_group() -> Result<()> {
 }
 
 #[test]
+fn deleted_selection_only_blocks_a_direct_fallback() -> Result<()> {
+    let url = "https://example.test/sub";
+    for (members, reject) in [
+        ("[DIRECT, Next]", true),
+        ("[Next, DIRECT]", false),
+        ("[Auto, DIRECT]", false),
+        ("[DIRECT, Next], default-selected: Next", false),
+        ("[Next, DIRECT], default-selected: DIRECT", true),
+    ] {
+        let f = Fixture::new();
+        f.reply(url, "", &source("Exit"), "");
+        let next = format!(
+            "{}
+proxy-groups:
+  - {{name: PROXY, type: select, proxies: {members}}}
+  - {{name: Auto, type: url-test, proxies: [Next]}}",
+            source("Next")
+        );
+        f.reply(url, "", &next, "");
+        f.run("add", json!({"link":url}))?;
+        let runtime = Store::new(f.store().path("runtime"));
+        runtime.init()?;
+        runtime.save_json("selected.bin", &json!({"PROXY":"Exit"}))?;
+        let before = f.store().read("active.yaml")?;
+        let result = f.run("sync", json!({"id":f.public()["active"]}));
+        if reject {
+            assert!(result.unwrap_err().to_string().contains("请先切换节点"));
+            assert_eq!(f.store().read("active.yaml")?, before);
+        } else {
+            result?;
+            assert_eq!(f.public()["selectionChanges"][0]["previous"], "Exit");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn quarantined_selection_cannot_fall_back_to_direct_with_providers() -> Result<()> {
+    let f = Fixture::new();
+    let url = "https://example.test/sub";
+    let source = "proxies: [{name: Exit, type: socks5, server: 192.0.2.1, port: 1080}]
+proxy-providers: {remote: {type: http, url: 'https://example.test/nodes'}}
+proxy-groups: [{name: Main, type: select, proxies: [DIRECT, Exit], use: [remote]}]";
+    f.reply(url, "", source, "");
+    f.reply(url, "", &source.replace("socks5", "tailscale"), "");
+    f.run("add", json!({"link":url}))?;
+    let runtime = Store::new(f.store().path("runtime"));
+    runtime.init()?;
+    runtime.save_json("selected.bin", &json!({"Main":"Exit"}))?;
+    let before = f.store().read("active.yaml")?;
+    assert!(f.run("sync", json!({"id":f.public()["active"]})).is_err());
+    assert_eq!(f.store().read("active.yaml")?, before);
+    Ok(())
+}
+
+#[test]
 fn quarantine_import_keeps_only_available_members() -> Result<()> {
     let dir = TestDir::new();
     let store = &dir.store;
@@ -739,6 +795,16 @@ fn backup_excludes_credentials_and_restores_named_rules() -> Result<()> {
         assert_eq!(ctl.opts.timeout, 2000);
         assert!(crate::network::read_access(store)?.allow.is_empty());
     }
+    let before = store.read("profiles.json")?;
+    let core = std::mem::replace(&mut ctl.core, store.path("unavailable"));
+    assert!(
+        ctl.run("restore-settings", json_bytes(&data).as_slice())
+            .is_err()
+    );
+    ctl.core = core;
+    assert_eq!(crate::settings::Preferences::load(store)?.timeout, 2000);
+    assert!(crate::network::read_access(store)?.allow.is_empty());
+    assert_eq!(store.read("profiles.json")?, before);
     let restored = ctl.run("restore-settings", json_bytes(&data).as_slice())?;
     assert_eq!(restored["skippedProfiles"], json!(["Missing"]));
     assert_eq!(restored["settings"]["timeout"], 3100);

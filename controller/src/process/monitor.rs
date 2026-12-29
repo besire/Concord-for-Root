@@ -216,16 +216,6 @@ fn attach_target(
 }
 
 #[cfg(any(target_os = "android", test))]
-fn repair_session(
-    store: &crate::store::Store,
-    s: &mut crate::network::Session,
-    run: &crate::network::NetRun<'_>,
-) -> bool {
-    let target = s.target.clone();
-    crate::network::detach(store, s, run).is_ok() && attach_target(store, target, run)
-}
-
-#[cfg(any(target_os = "android", test))]
 fn route_event(read: io::Result<usize>) -> bool {
     match read {
         Ok(n) => n > 0,
@@ -263,47 +253,55 @@ fn check_routes(
     lost: &mut Option<crate::network::Target>,
     run: &crate::network::NetRun<'_>,
 ) -> anyhow::Result<bool> {
-    use crate::{network, recovery::PAUSED};
+    use crate::{
+        network,
+        recovery::{ENABLED, PAUSED},
+    };
     let store = &ctl.store;
-    if store.exists(PAUSED) || ctl.module_disabled() {
+    if !store.exists(ENABLED) || store.exists(PAUSED) || ctl.module_disabled() {
         *lost = None;
         return Ok(false);
     }
-    let guard = network::repair_protection(store, run);
-    let repaired = match network::read_session(store)? {
-        Some(mut s) if s.ready || lost.is_some() => {
+    let mut session = network::read_session(store)?;
+    let target = match &mut session {
+        Some(s) if s.ready && network::verify_policy(s, run).is_ok() => {
             *lost = None;
-            let intact = s.ready && network::verify_policy(&s, run).is_ok();
             if let Some(tether) = &mut s.target.tether {
                 let next = network::tether_state(run)?;
                 if *tether != next {
                     *tether = next;
-                    if intact {
-                        network::replace_users(&s.id, &s.target, run)?;
-                        store.save_json(network::CAPTURE_FILE, &s)?;
-                    }
+                    network::replace_users(&s.id, &s.target, run)?;
+                    store.save_json(network::CAPTURE_FILE, s)?;
                 }
             }
-            if intact {
-                return guard;
-            }
-            *lost = Some(s.target.clone());
-            repair_session(store, &mut s, run)
+            return network::repair_protection(store, run);
         }
-        None if let Some(t) = lost.as_ref() => {
-            let plan = network::read_access(store)?;
-            let next = plan.resolve(run, t.proxy_port(), t.resolver_port())?;
-            if next.is_empty() {
-                *lost = None;
-                return guard;
-            }
-            attach_target(store, next, run)
-        }
-        _ => return guard,
+        Some(s) if s.ready || lost.is_some() => &s.target,
+        None if let Some(t) = lost.as_ref() => t,
+        _ => return network::repair_protection(store, run),
     };
-    anyhow::ensure!(repaired, "转发规则重建失败");
+    let plan = network::read_access(store)?;
+    let next = plan.resolve(run, target.proxy_port(), target.resolver_port())?;
+    if next.is_empty() {
+        *lost = None;
+        return Ok(false);
+    }
+    // A retry can resolve a reinstalled package to a different UID.
+    // Cover that UID before replacing forwarding, even if attach fails again.
+    let protect = plan.protect && !next.apps.is_empty();
+    let staged = network::prepare_protection(store, protect, &next, run)?;
+    *lost = Some(next.clone());
+    if let Some(s) = &mut session
+        && let Err(error) = network::detach(store, s, run)
+    {
+        if staged {
+            network::release_guard(store, network::NEXT_PROTECTION, run)?;
+        }
+        return Err(error);
+    }
+    network::commit_protection(store, protect, staged, run)?;
+    anyhow::ensure!(attach_target(store, next, run), "转发规则重建失败");
     *lost = None;
-    guard?;
     Ok(true)
 }
 
@@ -340,6 +338,7 @@ mod tests {
         let store = &dir.store;
         let ctl = Controller::new(store.clone(), store.path("bin/ctl"));
         let mut module = ctl.watch_module()?;
+        store.save(crate::recovery::ENABLED, b"1\n")?;
         let mut fds = [poll(module.as_raw_fd(), libc::POLLIN)];
         std::fs::write(store.path("disable"), b"")?;
         assert!(wait(&mut fds, Some(Duration::from_secs(1)))?);
@@ -353,6 +352,10 @@ mod tests {
         assert!(retry.is_none());
         store.remove("remove")?;
         assert!(!ctl.module_disabled());
+        store.remove(crate::recovery::ENABLED)?;
+        retry = Some(crate::network::Target::default());
+        assert!(!check_routes(&ctl, &mut retry, &|_, _| panic!("stopped"))?);
+        assert!(retry.is_none());
         Ok(())
     }
 
@@ -415,6 +418,25 @@ mod tests {
     }
 
     #[test]
+    fn retry_protects_reinstalled_app_before_forwarding() -> anyhow::Result<()> {
+        use crate::network::{ACCESS_FILE, RunError, Target};
+        let dir = TestDir::new();
+        let s = &dir.store;
+        let ctl = Controller::new(s.clone(), s.path("bin/ctl"));
+        s.save(crate::recovery::ENABLED, b"1\n")?;
+        s.save(ACCESS_FILE, br#"{"network":"apps","enabled":true,"mode":"include","allow":["a.app"],"deny":[],"protect":true}"#)?;
+        let mut retry = Some(Target::default());
+        let run = |name: &str, _: &[&str]| match name {
+            "cmd" => Ok("package:a.app uid:10042".into()),
+            "iptables" => Err(RunError::with_output("permission denied")),
+            _ => panic!("forwarding before protection: {name}"),
+        };
+        assert!(check_routes(&ctl, &mut retry, &run).is_err());
+        assert!(retry.is_some());
+        Ok(())
+    }
+
+    #[test]
     fn repair_session_rebuilds_after_netd_wipe() -> anyhow::Result<()> {
         use crate::network::{CAPTURE_FILE, Identity, RunError, Session, Target, read_session};
         use crate::recovery::INTERRUPTED;
@@ -451,6 +473,7 @@ mod tests {
         let hooks = RefCell::new(Vec::<String>::new());
         let run = |tool: &str, args: &[&str]| -> Result<String, RunError> {
             match (tool, args) {
+                ("cmd", _) => Ok("package:a.app uid:10001".into()),
                 ("ip", ["-4", "rule", "del", ..]) => Err(RunError::with_output(
                     "RTNETLINK answers: No such file or directory",
                 )),
@@ -519,6 +542,11 @@ mod tests {
         };
 
         let ctl = Controller::new(dir.store.clone(), dir.store.path("bin/ctl"));
+        dir.store.save(crate::recovery::ENABLED, b"1\n")?;
+        dir.store.save(
+            crate::network::ACCESS_FILE,
+            br#"{"network":"apps","enabled":true,"mode":"include","allow":["a.app"],"deny":[],"tether":true}"#,
+        )?;
         assert!(check_routes(&ctl, &mut None, &run)?);
         let fresh = read_session(&dir.store)?.expect("fresh session saved");
         assert!(fresh.ready);
@@ -590,16 +618,15 @@ impl Controller {
                     // Coalesce a burst on the first event. Retry without waiting for another.
                     std::thread::sleep(delay.unwrap_or(Duration::from_secs(1)));
                     drain(events.as_raw_fd(), &mut buf);
-                    if ctl.pid().is_none() {
-                        lost_target = None;
-                        failures = 0;
-                        continue;
-                    }
                     // A retry can also consume a Wi-Fi change during backoff.
                     let result = ctl
                         .check_wifi(&mut wifi, lost_target.is_some())
                         .and_then(|()| {
                             let _lock = ctl.store.lock(NETWORK_LOCK)?;
+                            if ctl.pid().is_none() {
+                                lost_target = None;
+                                return Ok(false);
+                            }
                             check_routes(&ctl, &mut lost_target, &network::system_run)
                         });
                     let ok = result.is_ok();

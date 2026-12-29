@@ -162,7 +162,9 @@ def system_tools(d):
     script.write_text(
         """#!/bin/sh
 case "$*" in
-  "user list") echo "UserInfo{0:test:0}" ;;
+  "user list")
+    if [ -f /run/inspect-fault ]; then /bin/sh /run/inspect-fault || exit 1; fi
+    echo "UserInfo{0:test:0}" ;;
   "package list packages -U --user 0")
     echo package:test.concord.one uid:10100
     echo package:test.concord.control uid:10101
@@ -792,16 +794,26 @@ def check_local_paths(run, v6):
     assert run("inspect")["hits"] == before
 
 
-def check_local_priority(run):
+def inspect_fault(d, run, command):
+    # Inject the fault while inspect holds network.lock so the route watcher
+    # cannot repair it before manual verification.
+    fault = d / "run/inspect-fault"
+    fault.write_text("/system/bin/" + command + "\n")
+    try:
+        return run("inspect", fail=True)["error"]
+    finally:
+        fault.unlink()
+
+
+def check_local_priority(d, run):
     # Only inside the private network. Keep local delivery working at
     # priority 10 so the control socket remains reachable during the fault.
     assert os.getpid() == 1
     rule = ("ip", "-4", "rule")
     execute(*rule, "add", "pref", "10", "lookup", "local")
     try:
-        execute(*rule, "del", "pref", "0", "lookup", "local")
         try:
-            error = run("inspect", fail=True)["error"]
+            error = inspect_fault(d, run, "ip -4 rule del pref 0 lookup local")
             assert "本机路由表" in error and "已结束接管" in error, error
             assert "本机路由表" in run("start", fail=True)["error"]
             assert "capture" not in run("status")
@@ -990,7 +1002,7 @@ def test(d):
                 request6(selected, True)
                 request6(other, False)
             check_local_paths(run, v6)
-            check_local_priority(run)
+            check_local_priority(d, run)
             save_plan(direct)
             assert snapshot() == initial
         print("PASS no addrtype, new local addresses, directed broadcast")
@@ -1315,8 +1327,8 @@ echo $((n + 1)) > /run/waits
         save_plan(plan)
         # Simulate a connectivity manager removing a module rule. The verifier
         # should release everything it still owns and avoid unrelated entries.
-        execute("ip", "-4", "rule", "del", "pref", "9000", "lookup", "17892")
-        assert "已结束接管" in run("inspect", fail=True)["error"]
+        error = inspect_fault(d, run, "ip -4 rule del pref 9000 lookup 17892")
+        assert "已结束接管" in error
         broken = run("status")
         assert (
             "capture" not in broken and broken["networkFault"] and broken["canReapply"]
@@ -1328,8 +1340,11 @@ echo $((n + 1)) > /run/waits
         print("PASS missing policy detected, precise restoration and reapplication")
         session = json.loads((home / "capture.json").read_bytes())
         assert session["Target"]["dns"] == "device" and session["Count"] == 15
-        xt("-t","mangle","-D","OUTPUT","-p","udp","--dport","53","-m","mark","--mark","0x0/0xf000000","-j", f"CFR_{session['ID']}_D")
-        assert "已结束接管" in run("inspect", fail=True)["error"]
+        error = inspect_fault(
+            d, run, "iptables -t mangle -D OUTPUT -p udp --dport 53 "
+            f"-m mark --mark 0x0/0xf000000 -j CFR_{session['ID']}_D",
+        )
+        assert "已结束接管" in error
         assert run("status")["canReapply"] and snapshot() == initial
         assert run("restore")["capture"] == info
         reused_dns(selected, 24757, True)
