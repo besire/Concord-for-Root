@@ -90,7 +90,8 @@
 > 刷入前请先停止并关闭手机上的 VPN 及其他透明代理模块（如 Surfing / Box4Magisk），避免 TPROXY 端口或策略路由冲突。
 
 ### 2. 刷入并重启
-在支持模块 WebUI 的 KernelSU / SukiSU 管理器中安装 ZIP 并重启手机。
+在 KernelSU / SukiSU、Magisk 或 APatch 管理器中安装 ZIP 并重启手机。按 [Magisk 官方安装规范](https://topjohnwu.github.io/Magisk/guides.html#magisk-module-installer)，管理器安装无需 `META-INF`，此包不支持 recovery 刷入。
+- Magisk 本身不提供模块 WebUI。导入和管理配置需使用兼容的第三方 WebUI 应用。配置就绪后，也可以用管理器的操作按钮执行 `action.sh`，运行时停止，停止时启动。
 - 模块遵循**首装关闭原则**：重启后不会篡改网络，等待你完成配置后手动开启。
 
 ### 3. 导入配置并启动
