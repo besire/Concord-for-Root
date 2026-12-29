@@ -65,7 +65,7 @@ pub fn recent(store: &Store, now: i64) -> Result<Vec<i64>> {
         Ok(times
             .into_iter()
             .map(Option::unwrap_or_default)
-            .filter(|at| *at > now - 300)
+            .filter(|at| *at > now - 300 && *at <= now)
             .collect())
     };
     load().map_err(|_| anyhow!(DAMAGED))
@@ -114,6 +114,9 @@ mod tests {
         let now = 1000;
         s.save_json(BUDGET, &[now - 300, now - 299, now])?;
         assert_eq!(recent(s, now)?, [now - 299, now]);
+        s.save_json(BUDGET, &[now, now + 1, now + 3600])?;
+        assert_eq!(recent(s, now)?, [now]);
+        assert_eq!(delay(s, now), Some(Duration::from_secs(3)));
         for bad in ["[] []", "{", "[1,2,3,4]"] {
             s.save(BUDGET, bad.as_bytes())?;
             assert!(recent(s, now).is_err());
