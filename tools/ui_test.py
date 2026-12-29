@@ -156,8 +156,9 @@ def main_path(browser):
     nav(p, "proxy")
     assert content(p, "groupTabs") == "PROXY"
     assert p.locator(".node").count() == 8
+    assert p.locator(".latency").first.inner_text() == "42 ms"
     click(p, "#testGroup")
-    p.locator('.latency:has-text("ms")').first.wait_for()
+    p.locator('.latency:has-text("45 ms")').first.wait_for()
     click(p, "#sort")
     button(p, "按延迟排序")
     p.fill("#nodeSearch", "东京")

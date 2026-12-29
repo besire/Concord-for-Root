@@ -1109,6 +1109,8 @@ async function loadGroups() {
     if (state.running === !!data.revision)
       throw new Error("服务状态已变化，请重新读取");
     catalog = data;
+    for (const [name, delay] of Object.entries(data.delays || {}))
+      if (!latencies.has(name)) latencies.set(name, delay);
     const keys = shownGroups();
     if (!keys.includes(groupKey)) {
       const entry =

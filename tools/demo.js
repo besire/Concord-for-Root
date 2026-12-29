@@ -255,6 +255,7 @@ const mockKSU = (() => {
         groups,
         order: Object.keys(groups),
         types,
+        delays: live ? { [nodes[0]]: 42 } : {},
         revision: groupRevision(),
       });
     const ms = (name) => 32 + (nodes.indexOf(name) + 1) * 13;

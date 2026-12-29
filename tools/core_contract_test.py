@@ -241,6 +241,8 @@ def edits(ctl, api):
                 {
                     "proxies": {
                         "PROXY": group,
+                        "A": {"history": [{"delay": 91}, {"delay": 32, "time": "private"}]},
+                        "B": {"history": [{"delay": 0}]},
                         "GLOBAL": {
                             "all": ["PROXY", "A", "B", "DIRECT"],
                             "now": "PROXY",
@@ -262,6 +264,8 @@ def edits(ctl, api):
             ),
         }
     )
+    view = ctl("groups")
+    assert view["delays"] == {"A": 32, "B": 0} and "history" not in str(view)
     state = ctl("status")
     assert state["settings"]["disconnect"]
     assert state["supervised"] and state["running"] and state["outbound"] == "A"
