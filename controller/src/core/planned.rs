@@ -22,15 +22,14 @@ fn manual(group: &GroupSpec) -> bool {
     )
 }
 
-fn saved<'a>(group: &GroupSpec, picks: &'a Choices) -> Option<&'a str> {
-    picks
-        .get(&group.name)
-        .filter(|name| manual(group) && group.members.contains(name))
-        .map(String::as_str)
+fn saved<'a>(group: &GroupSpec, picks: &'a Choices) -> Option<&'a String> {
+    picks.get(&group.name).filter(|_| manual(group))
 }
 
 fn planned<'a>(group: &'a GroupSpec, picks: &'a Choices) -> Option<&'a str> {
-    saved(group, picks).or_else(|| {
+    // Provider members aren't listed in the profile.
+    let pick = saved(group, picks).filter(|name| group.dynamic || group.members.contains(name));
+    pick.map(String::as_str).or_else(|| {
         if group.kind == "select" {
             group
                 .default_selected
@@ -209,7 +208,9 @@ impl Controller {
         let layout = config::read_layout(&self.store.read(ACTIVE)?)?;
         let catalog = self.catalog()?;
         for group in &layout.groups {
-            if let Some(name) = saved(group, picks) {
+            if let Some(name) = saved(group, picks)
+                && group.members.contains(name)
+            {
                 ensure!(
                     catalog
                         .group(&group.name)
@@ -293,6 +294,21 @@ rules:
         assert!(
             !s.exists(ENABLED) && !s.exists("control.sock") && !s.exists(network::CAPTURE_FILE)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn stopped_preview_keeps_a_saved_provider_node_ahead_of_direct() -> Result<()> {
+        let (dir, ctl) = setup()?;
+        let s = &dir.store;
+        let profile = include_str!("../config/fixtures/providers.yaml")
+            .replace("use: [remote]", "proxies: [DIRECT], use: [remote]");
+        s.save(ACTIVE, &config::profile(s, profile.as_bytes(), false)?)?;
+        Store::new(s.path("runtime")).init()?;
+        s.save_json("runtime/selected.bin", &json!({"Main":"Remote"}))?;
+        assert_eq!(ctl.groups()?["groups"]["Main"]["now"], "Remote");
+        let doc = config::decode(&s.read(ACTIVE)?)?;
+        assert_eq!(ctl.planned_outbound(&doc), Some(json!({"name":"Remote"})));
         Ok(())
     }
 

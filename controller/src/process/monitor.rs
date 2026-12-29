@@ -604,8 +604,9 @@ impl Controller {
                     file
                 };
                 let mut wifi = network::read_access(&ctl.store)
+                    .and_then(|p| p.matched_wifi())
                     .ok()
-                    .and_then(|p| p.matched_wifi());
+                    .flatten();
                 let mut before = default_sources(&network::system_run);
                 let mut failures = 0;
                 let mut lost_target = None;

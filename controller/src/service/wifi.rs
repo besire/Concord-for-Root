@@ -9,17 +9,17 @@ fn wifi_name(dump: &str) -> Option<&str> {
 }
 
 impl Controller {
-    pub(crate) fn current_wifi() -> Option<String> {
-        wifi_name(&system_run("dumpsys", &["wifi"]).ok()?).map(str::to_owned)
+    pub(crate) fn current_wifi() -> Result<Option<String>> {
+        Ok(wifi_name(&system_run("dumpsys", &["wifi"])?).map(str::to_owned))
     }
 }
 
 impl network::AccessPlan {
-    pub(crate) fn matched_wifi(&self) -> Option<String> {
+    pub(crate) fn matched_wifi(&self) -> Result<Option<String>> {
         if self.network != "apps" || self.wifi_pause.is_empty() {
-            return None;
+            return Ok(None);
         }
-        Controller::current_wifi().filter(|name| self.wifi_pause.contains(name))
+        Ok(Controller::current_wifi()?.filter(|name| self.wifi_pause.contains(name)))
     }
 }
 
@@ -46,7 +46,9 @@ impl Controller {
     ) -> Result<()> {
         let _command = self.store.lock(CONTROL_LOCK)?;
         let plan = network::read_access(&self.store)?;
-        let current = plan.matched_wifi();
+        let Ok(current) = plan.matched_wifi() else {
+            return Ok(());
+        };
         let paused = self.store.optional(PAUSED)?;
         if let Some(pause) = wifi_change(previous.as_deref(), current.as_deref(), paused.as_deref())
             && self.store.exists(ENABLED)

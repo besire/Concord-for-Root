@@ -859,6 +859,7 @@ esac
     dumpsys = d / "system/bin/dumpsys"
     dumpsys.write_text(
         """#!/bin/sh
+if [ -f /run/fail-wifi ]; then /bin/rm /run/fail-wifi; exit 1; fi
 if [ "$1" = wifi ] && [ -f /run/home-wifi ]; then
   echo 'mWifiInfo SSID: "Home", Supplicant state: COMPLETED'
 fi
@@ -934,6 +935,14 @@ fi
             assert paused["wifiPaused"] and "capture" not in paused
             assert snapshot()[0] == initial[0] and hw.read_text() == "0\n" and not bpf.exists()
             probe("request(0, False, False)")
+            if not retry:
+                fail_wifi = d / "run/fail-wifi"
+                fail_wifi.touch()
+                extra = ["192.0.2.43/32", "dev", "wlan0"]
+                execute("ip", "addr", "add", *extra)
+                wait_until(lambda: not fail_wifi.exists())
+                assert run("status")["wifiPaused"]
+                execute("ip", "addr", "del", *extra)
             wifi.unlink()
             execute("ip", "addr", "del", *address)
             wait_until(lambda: not (home / "paused").exists())

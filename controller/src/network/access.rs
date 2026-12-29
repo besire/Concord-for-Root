@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::net::IpAddr;
 
 use anyhow::{Result, anyhow, ensure};
@@ -185,7 +185,7 @@ impl Target {
         if !self.users.is_empty() || self.apps.is_empty() {
             return Ok(());
         }
-        let records = app_index(run, &android_users(run)?)?;
+        let records = app_index(run, self.apps.iter().map(|app| app.uid / 100000), false)?;
         ensure!(
             self.apps
                 .iter()
@@ -331,10 +331,14 @@ fn android_users(run: &NetRun<'_>) -> Result<Vec<u32>> {
     Ok(ids)
 }
 
-fn app_index(run: &NetRun<'_>, ids: &[u32]) -> Result<BTreeMap<String, AppRecord>> {
+fn app_index(
+    run: &NetRun<'_>,
+    ids: impl Iterator<Item = u32>,
+    skip_locked: bool,
+) -> Result<BTreeMap<String, AppRecord>> {
     let mut users = HashMap::new();
     let mut records = BTreeMap::new();
-    for &user in ids {
+    for user in ids.collect::<BTreeSet<_>>() {
         let Ok(packages) = run(
             "cmd",
             &[
@@ -346,7 +350,10 @@ fn app_index(run: &NetRun<'_>, ids: &[u32]) -> Result<BTreeMap<String, AppRecord
                 &user.to_string(),
             ],
         ) else {
-            ensure!(user != 0, "无法读取已安装应用，请检查模块权限后刷新");
+            ensure!(
+                skip_locked && user != 0,
+                "无法读取已安装应用，请检查模块权限后刷新"
+            );
             continue;
         };
         for line in packages.lines() {
@@ -387,7 +394,7 @@ fn app_index(run: &NetRun<'_>, ids: &[u32]) -> Result<BTreeMap<String, AppRecord
 
 pub fn list_apps(run: &NetRun<'_>) -> Result<Value> {
     let ids = android_users(run)?;
-    let records = app_index(run, &ids)?;
+    let records = app_index(run, ids.iter().copied(), true)?;
     let mut normal = HashSet::new();
     for user in ids {
         let third_party = run(
@@ -468,7 +475,10 @@ impl AccessPlan {
         let mut apps = Vec::new();
         let mut missing = Vec::new();
         if self.enabled && !selected.is_empty() {
-            let records = app_index(run, &users)?;
+            let ids = selected
+                .iter()
+                .filter_map(|key| user_package(key).map(|(id, _)| id));
+            let records = app_index(run, ids, false)?;
             for name in selected {
                 if let Some(a) = records.get(name) {
                     apps.push(Identity {

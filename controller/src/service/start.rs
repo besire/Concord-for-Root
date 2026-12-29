@@ -90,7 +90,7 @@ impl Controller {
         );
         let mut target = self.resolve(&plan)?;
         let fresh = self.pid().is_none();
-        let wifi = fresh && !target.is_empty() && plan.matched_wifi().is_some();
+        let wifi = fresh && !target.is_empty() && matches!(plan.matched_wifi(), Ok(Some(_)));
         if wifi {
             target = Target::default();
         }
