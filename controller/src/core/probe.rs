@@ -185,7 +185,11 @@ fn echo(
     }
 }
 
-fn probe_request(socket: Socket, listener: TcpListener, token: &str) -> Result<http::Response> {
+fn probe_request(
+    socket: Socket,
+    listener: TcpListener,
+    token: &str,
+) -> Result<http::Response<'static>> {
     let until = socket.until;
     let host = listener.local_addr()?.to_string();
     let (cancel, done) = io::pipe()?;
@@ -193,7 +197,14 @@ fn probe_request(socket: Socket, listener: TcpListener, token: &str) -> Result<h
         scope.spawn(|| {
             let _ = echo(listener, token, until, cancel);
         });
-        let reply = http::exchange(socket, "GET", &host, &format!("/{token}"), &[], &[]);
+        let reply = http::exchange(
+            socket,
+            "GET",
+            &host,
+            &format!("/{token}"),
+            &[("Connection", "close")],
+            &[],
+        );
         // Closing the writer wakes poll even if the proxy never contacted
         // the listener or connected but sent only part of the request.
         drop(done);

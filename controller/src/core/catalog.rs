@@ -192,10 +192,10 @@ impl Controller {
             "切换未生效"
         );
         self.sync_choice()?;
-        for id in connections {
-            self.call("DELETE", &format!("/connections/{id}"), None)
-                .map_err(|_| anyhow!("节点已切换，断开旧连接失败"))?;
-        }
+        ensure!(
+            self.close_connections(&connections) == connections.len(),
+            "节点已切换，断开旧连接失败"
+        );
         Ok(())
     }
 

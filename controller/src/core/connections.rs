@@ -1,8 +1,9 @@
 //! Redacted, in-memory flow views. Never serialize arbitrary metadata.
-use crate::{Controller, wire::decode_checked};
+use crate::{Controller, http, wire::decode_checked};
 use anyhow::{Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::time::Duration;
 
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
@@ -97,6 +98,30 @@ impl Controller {
             .filter(|f| f.chains.iter().flatten().any(|name| name == group))
             .map(|f| Ok(f.id.parse()?))
             .collect()
+    }
+    pub(crate) fn close_connections(&self, ids: &[u64]) -> usize {
+        if ids.is_empty() {
+            return 0;
+        }
+        // Keep the whole batch on the verified socket. Concord returns a
+        // bodyless 204 even if a listed connection has already ended.
+        let Ok((mut socket, auth)) = self.api_socket(Duration::from_secs(3)) else {
+            return 0;
+        };
+        let host = super::local(self.opts.ports.api).to_string();
+        ids.iter()
+            .take_while(|id| {
+                http::exchange(
+                    &mut socket,
+                    "DELETE",
+                    &host,
+                    &format!("/connections/{id}"),
+                    &[("Authorization", &auth)],
+                    &[],
+                )
+                .is_ok_and(|r| r.status == 204)
+            })
+            .count()
     }
     pub fn close_flows(&self, data: &[u8]) -> Result<Value> {
         self.call("DELETE", &target(data)?, None)?;
