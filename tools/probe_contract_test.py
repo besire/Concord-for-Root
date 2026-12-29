@@ -24,39 +24,9 @@ SITES = {
 
 
 def local_tls(root):
-    certificates(root)
-    (root / "extensions").write_text(
-        "subjectAltName="
-        + ",".join(f"DNS:{site}" for site in SITES)
-        + "\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n"
-    )
-    subprocess.run(
-        [
-            "openssl",
-            "x509",
-            "-req",
-            "-in",
-            "leaf.csr",
-            "-days",
-            "1",
-            "-CA",
-            "ca.pem",
-            "-CAkey",
-            "ca.key",
-            "-set_serial",
-            "2",
-            "-extfile",
-            "extensions",
-            "-out",
-            "sites.pem",
-        ],
-        check=True,
-        cwd=root,
-        capture_output=True,
-        timeout=10,
-    )
+    certificates(root, ",".join(f"DNS:{site}" for site in SITES))
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.load_cert_chain(root / "sites.pem", root / "leaf.key")
+    ctx.load_cert_chain(root / "leaf.pem", root / "leaf.key")
     return ctx
 
 
