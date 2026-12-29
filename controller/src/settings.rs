@@ -25,6 +25,8 @@ const FIELDS: &[&str] = &[
     "disconnect",
     "timeout",
     "site",
+    "dohDomestic",
+    "dohForeign",
     "ports",
     "engine",
     "mixed",
@@ -80,8 +82,26 @@ pub struct Preferences {
     pub disconnect: bool,
     pub timeout: i64,
     pub site: String,
+    #[serde(default = "domestic")]
+    pub doh_domestic: Vec<String>,
+    #[serde(default = "foreign")]
+    pub doh_foreign: Vec<String>,
     pub ports: Ports,
     pub engine: Engine,
+}
+
+fn domestic() -> Vec<String> {
+    vec![
+        "https://223.5.5.5/dns-query".into(),
+        "https://1.12.12.12/dns-query".into(),
+    ]
+}
+
+fn foreign() -> Vec<String> {
+    vec![
+        "https://1.1.1.1/dns-query".into(),
+        "https://8.8.8.8/dns-query".into(),
+    ]
 }
 
 fn field_in(parent: &str, key: &str) -> bool {
@@ -94,6 +114,8 @@ fn field_in(parent: &str, key: &str) -> bool {
                 | "disconnect"
                 | "timeout"
                 | "site"
+                | "dohDomestic"
+                | "dohForeign"
                 | "ports"
                 | "engine"
         ),
@@ -110,6 +132,7 @@ fn field_type(name: &str, v: &Value) -> bool {
     match name {
         "timeout" | "idle" | "interval" | "mixed" | "api" | "tproxy" | "dns" => v.is_i64(),
         "ports" | "engine" | "Next" => v.is_object(),
+        "dohDomestic" | "dohForeign" => v.is_array(),
         "site" | "level" | "Digest" => v.is_string(),
         "autoRestart" | "privateProxy" | "resume" | "disconnect" | "concurrent" | "unified"
         | "sniff" | "override" => v.is_boolean(),
@@ -122,6 +145,8 @@ impl Preferences {
             resume: true,
             timeout: 2200,
             site: "google".into(),
+            doh_domestic: domestic(),
+            doh_foreign: foreign(),
             ports: Ports {
                 mixed: 17891,
                 api: 19091,
@@ -191,6 +216,12 @@ impl Preferences {
             (500..=10000).contains(&self.timeout) && self.checkpoint().is_some(),
             "请检查测速站点和超时，范围为 500 至 10000 毫秒"
         );
+        for urls in [&self.doh_domestic, &self.doh_foreign] {
+            ensure!(
+                !urls.is_empty() && urls.iter().all(|url| crate::uri::doh(url)),
+                "国内、国外 DoH 各需至少一个主机为 IP 的 HTTPS 地址，不含 #"
+            );
+        }
         let t = &self.engine;
         ensure!(!t.override_destination || t.sniff, "请先启用域名嗅探");
         ensure!(
@@ -318,6 +349,45 @@ pub fn recover(store: &Store) -> Result<()> {
 mod tests {
     use super::*;
     use crate::store::TestDir;
+
+    #[test]
+    fn doh_defaults_and_ip_hosts() -> Result<()> {
+        let dir = TestDir::new();
+        dir.store
+            .save(SETTINGS, br#"{"timeout":2222,"ports":{"dns":12053}}"#)?;
+        let p = Preferences::load(&dir.store)?;
+        assert_eq!(p.ports.dns, 12053);
+        assert_eq!(
+            p.doh_domestic,
+            [
+                "https://223.5.5.5/dns-query",
+                "https://1.12.12.12/dns-query"
+            ]
+        );
+        assert_eq!(
+            p.doh_foreign,
+            ["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"]
+        );
+        let q = p.proposal(br#"{"dohDomestic":["https://[2001:db8::1]:8443/dns-query"]}"#)?;
+        assert_eq!(q.doh_domestic, ["https://[2001:db8::1]:8443/dns-query"]);
+        assert_eq!(q.doh_foreign, p.doh_foreign);
+        for bad in [
+            json!([]),
+            json!("https://1.2.3.4/"),
+            json!(["http://1.2.3.4/"]),
+            json!(["https://dns.example.test/"]),
+            json!(["https://user@1.2.3.4/"]),
+            json!(["https://1.2.3.4/#DIRECT"]),
+            json!(["https://1.2.3.4:99999/"]),
+        ] {
+            assert!(
+                p.proposal(&serde_json::to_vec(&json!({"dohForeign":bad}))?)
+                    .is_err(),
+                "{bad}"
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn invalid_changes_preserve_recovered_memory_and_disk() -> Result<()> {

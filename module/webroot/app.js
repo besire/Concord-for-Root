@@ -90,9 +90,19 @@ function planKey(plan) {
       .sort(([a], [b]) => a.localeCompare(b)),
   ]);
 }
+function dohChanges() {
+  if (page !== "network" || draft.dns !== "device" || draft.network !== "apps") return;
+  const changes = {};
+  for (const key of ["dohDomestic", "dohForeign"]) {
+    const urls = $(key).value.split("\n").map((s) => s.trim()).filter(Boolean);
+    if (JSON.stringify(urls) !== JSON.stringify(manager.options()[key]))
+      changes[key] = urls;
+  }
+  if (Object.keys(changes).length) return changes;
+}
 function dirty() {
   if (page === "metadata" && transfer?.view === generation) return false;
-  return manager.dirty() || (isEdit() && draft && planKey(draft) !== baseline);
+  return manager.dirty() || !!dohChanges() || (isEdit() && draft && planKey(draft) !== baseline);
 }
 const make = (tag, cls, text) => {
   const el = document.createElement(tag);
@@ -566,6 +576,7 @@ for (const b of $all("[data-network]"))
     draft.network = b.dataset.network;
     paintNetwork();
   };
+for (const key of ["dohDomestic", "dohForeign"]) $(key).oninput = editHeader;
 $("dns").oninput = () => {
   draft.dns = $("dns").value;
   paintNetwork();
@@ -797,7 +808,12 @@ function saveEdit(next) {
       ["放弃更改并查看仪表盘", () => show("overview"), false, true],
     ]);
   const apply = async () => {
-    if (await update("access", JSON.stringify(draft))) {
+    const doh = dohChanges();
+    if (doh) {
+      if (!(await update("preferences", JSON.stringify(doh)))) return;
+      if (state.capture?.dns && !(await update("reload"))) return;
+    }
+    if (planKey(draft) === baseline || await update("access", JSON.stringify(draft))) {
       draft = copyOfPlan();
       baseline = planKey(draft);
       editHeader();
@@ -1501,7 +1517,7 @@ function paint() {
   }
   $("stopRecovery").disabled = busy;
   $("toggle").disabled = busy;
-  for (const id of ["dns", "useAccess", "useIPv6"]) $(id).disabled = busy;
+  for (const id of ["dns", "dohDomestic", "dohForeign", "useAccess", "useIPv6"]) $(id).disabled = busy;
   const adding = transfer?.action === "add" && transfer.view === generation;
   for (const id of [
     "fetchBtn",

@@ -493,6 +493,9 @@ def manager_path(browser):
     tools("network")
     click(p, '[data-dns="device"]')
     assert "绕过代理 ≠ 绕过 DNS" in content(p, "dnsNote")
+    assert "1.12.12.12" in p.input_value("#dohDomestic")
+    assert "8.8.8.8" in p.input_value("#dohForeign")
+    p.fill("#dohForeign", "https://192.0.2.8/dns-query")
     p.fill("#localHosts", "192.0.2.63 lab.test")
     save()
     tools("filters")
@@ -502,6 +505,7 @@ def manager_path(browser):
     p.fill("#cidrs", "192.0.2.0/24")
     save()
     tools("network")
+    assert p.input_value("#dohForeign") == "https://192.0.2.8/dns-query"
     assert p.input_value("#dns") == "device" and p.input_value(
         "#localHosts"
     ).endswith("lab.test")

@@ -25,6 +25,8 @@ const manager = (() => {
     "rules",
   ];
   const controlDefaults = {
+    dohDomestic: ["https://223.5.5.5/dns-query", "https://1.12.12.12/dns-query"],
+    dohForeign: ["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"],
     ports: { mixed: 17891, api: 19091, tproxy: 17892, dns: 11053 },
     engine: {
       sniff: true,
@@ -540,6 +542,8 @@ const manager = (() => {
         break;
       }
       case "network":
+        assign("dohDomestic", s.dohDomestic.join("\n"));
+        assign("dohForeign", s.dohForeign.join("\n"));
         assign("localHosts", draft.filter?.hosts);
         paintDNS();
         break;

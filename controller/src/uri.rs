@@ -2,7 +2,7 @@
 //! Group test addresses are handed to Concord verbatim. Subscriptions require
 //! HTTPS on every hop and never accept userinfo, even an empty username.
 
-use std::net::Ipv6Addr;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Usage {
@@ -89,6 +89,28 @@ pub(crate) fn valid(link: &str, usage: Usage) -> bool {
     };
     let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
     authority(host) && escapes(path, |_| true)
+}
+
+pub(crate) fn doh(link: &str) -> bool {
+    if !valid(link, Usage::Subscription) || link.contains('#') || link.contains(char::is_whitespace)
+    {
+        return false;
+    }
+    let host = link
+        .split_once("://")
+        .unwrap()
+        .1
+        .split(['/', '?'])
+        .next()
+        .unwrap();
+    host.parse::<Ipv4Addr>().is_ok()
+        || host
+            .strip_prefix('[')
+            .and_then(|h| h.strip_suffix(']'))
+            .is_some_and(|h| h.parse::<Ipv6Addr>().is_ok())
+        || host
+            .parse::<SocketAddr>()
+            .is_ok_and(|addr| addr.port() != 0)
 }
 
 #[cfg(test)]
