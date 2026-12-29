@@ -241,7 +241,6 @@ fn family_policy(
     }
     ops.push(mangle.firewall("-A", &out, CORE));
     ops.push(mangle.firewall("-A", &out, "-o lo -j RETURN"));
-    ops.push(mangle.firewall("-A", &out, "-o tun+ -j RETURN"));
     for selector in t.filter.selectors(v6) {
         ops.push(mangle.firewall("-A", &out, &format!("{selector} -j RETURN")));
     }

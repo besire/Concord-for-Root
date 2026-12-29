@@ -841,7 +841,12 @@ def tether_test(d, runtime, save_plan, plan, snapshot):
             """#!/bin/sh
 case "$1" in
   get) if [ -f /run/$3 ]; then read value < /run/$3; echo "$value"; else echo null; fi ;;
-  put) echo "$4" > /run/$3 ;;
+  put)
+    if [ "$4" = 1 ] && [ -f /run/start-ap ]; then
+      ip -4 rule add pref 21000 iif ap0 lookup main || exit 1
+    fi
+    if [ "$4" = 0 ] && [ -f /run/reject-restore ]; then exit 1; fi
+    echo "$4" > /run/$3 ;;
   delete) /bin/rm -f /run/$3 ;;
 esac
 """
@@ -891,10 +896,16 @@ fi
         run("start")
         assert hw.read_text() == "1\n" and bpf.read_text() == "false\n"
         probe("request(0, False, False)")
-        rule = ["pref", "21000", "iif", "ap0", "lookup", "main"]
-        execute("ip", "-4", "rule", "add", *rule)
+        # Start sharing after the repair has already resolved its interfaces.
+        start_ap = d / "run/start-ap"
+        start_ap.touch()
+        execute("ip", "-4", "rule", "del", "pref", "9000", "lookup", "17892")
+        event = home / "route-event.json"
+        wait_until(lambda: event.exists() and json.loads(event.read_bytes())["repaired"])
+        start_ap.unlink()
         journal = home / "capture.json"
         wait_until(lambda: json.loads(journal.read_bytes())["Target"]["tether"]["interfaces"] == ["ap0"])
+        print("PASS hotspot change during repair survives the successful rebuild")
         probe("request(0, True, True); request(0, False, False, '192.168.20.2')")
         with socket.socket() as phone:
             phone.settimeout(3)
@@ -912,7 +923,6 @@ fi
                 busy = ["pref", "9000", "lookup", "main"]
                 execute("ip", "-4", "rule", "add", *busy)
                 execute("ip", "-4", "rule", "del", "pref", "9000", "lookup", "17892")
-                event = home / "route-event.json"
                 wait_until(lambda: event.exists() and not json.loads(event.read_bytes())["ok"])
                 assert not journal.exists()
             wifi.touch()
@@ -932,12 +942,20 @@ fi
         print("PASS Wi-Fi pause restores tether offload and leaving resumes capture")
         save_plan({**shared, "dns": "system"})
         probe("request(0, True, False)")
+        bpf.write_text("true\n")
         save_plan(plan)
-        assert hw.read_text() == "0\n" and not bpf.exists()
-        execute("ip", "-4", "rule", "del", *rule)
+        assert hw.read_text() == "0\n" and bpf.read_text() == "true\n"
+        bpf.unlink()
+        execute("ip", "-4", "rule", "del", "pref", "21000", "iif", "ap0", "lookup", "main")
         save_plan(shared)
+        reject = d / "run/reject-restore"
+        reject.touch()
         run("stop")
-        assert snapshot() == initial and hw.read_text() == "0\n" and not bpf.exists()
+        assert snapshot() == initial and hw.read_text() == "1\n" and not bpf.exists()
+        assert not journal.exists()
+        reject.unlink()
+        hw.write_text("0\n")
+        print("PASS user offload change preserved, failed settings write does not block BPF restore or stop")
         run("start")
         crash_without_panel(home, "supervisor", snapshot, initial)
         assert hw.read_text() == "0\n" and not bpf.exists()
@@ -1132,8 +1150,8 @@ def test(d):
                 after,
             )
             print("PASS counters, repeated enable, LAN and root bypass")
-            request(selected, False, False, "198.18.23.2")
-            print("PASS tun0 keeps VPN data and DNS on the selected interface")
+            request(selected, True, False, "198.18.23.2")
+            print("PASS tun0 keeps VPN DNS while application data is forwarded")
             for first, second, port in [
                 (selected, other, 24753),
                 (other, selected, 24754),

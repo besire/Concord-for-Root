@@ -132,7 +132,6 @@ const mockKSU = (() => {
     down = 756285301;
   if (location.hash === "#first-run") {
     live = access.enabled = false;
-    access.ipv6 = true;
     active = "";
     access.deny = [];
     profiles = [];

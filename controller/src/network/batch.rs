@@ -96,13 +96,13 @@ pub(super) fn finish_batch(op: &Operation, run: &NetRun<'_>) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn declared_chains(dump: &str) -> HashSet<&str> {
+fn declared_chains(dump: &str) -> HashSet<&str> {
     dump.lines()
         .filter_map(|line| line.trim().strip_prefix("-N "))
         .collect()
 }
 
-pub(super) fn foreign_jump(fields: &[&str], declared: &HashSet<&str>) -> bool {
+fn foreign_jump(fields: &[&str], declared: &HashSet<&str>) -> bool {
     matches!(fields, [.., "-j", name] if declared.contains(name)
         && !name.starts_with("CFR_") && !name.starts_with("CFB_"))
 }

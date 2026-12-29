@@ -13,7 +13,6 @@ use crate::store::{Store, random_hex};
 use crate::wire::decode_strict;
 
 use super::access::valid_apps;
-use super::batch::{declared_chains, foreign_jump};
 use super::journal::{IDENTITY, journal_field, valid_boot};
 use super::policy::{local_networks, valid_id};
 use super::{Identity, NetRun, Target, boot_id};
@@ -128,7 +127,6 @@ impl Protection {
 
     fn matches(&self, dump: &str, v6: bool) -> bool {
         let (users, block) = self.chains();
-        let declared = declared_chains(dump);
         let mut first = String::new();
         let mut selected = Vec::new();
         let mut drops = Vec::new();
@@ -138,7 +136,7 @@ impl Protection {
                 continue;
             }
             match fields[1] {
-                "POSTROUTING" if first.is_empty() && !foreign_jump(&fields, &declared) => {
+                "POSTROUTING" if first.is_empty() => {
                     first = fields.join(" ");
                 }
                 chain if chain == users => selected.push(fields.join(" ")),

@@ -93,6 +93,7 @@ def test(d):
         assert result["protection"] == dict(count=1, blocked=False)
         original = core_pid(home)
         request(selected, True, True)
+        request(selected, True, None, "198.18.23.2")
         blocked(selected, True, ports=(32001,))
         request(other, False, True)
         request6(other, False)
@@ -100,13 +101,22 @@ def test(d):
         print("PASS IPv4 forwarded, unhandled IPv6 blocked, control and LAN preserved")
         guard = home / "protection.json"
         old = json.loads(guard.read_bytes())["ID"]
-        hooks = ("OUTPUT", "PREROUTING", "INPUT", "POSTROUTING")
+        hooks = ("OUTPUT", "PREROUTING", "INPUT")
         for chain in hooks:
             xt("-t", "mangle", "-I", chain, "-j", "OTHER_MODULE")
         assert not run("inspect")["protection"]["blocked"]
         assert json.loads(guard.read_bytes())["ID"] == old
         for chain in hooks:
             xt("-t", "mangle", "-D", chain, "-j", "OTHER_MODULE")
+        xt6("-t", "mangle", "-A", "OTHER_V6", "-j", "ACCEPT")
+        xt6("-t", "mangle", "-I", "POSTROUTING", "-j", "OTHER_V6")
+        request6(selected, False)
+        assert not run("inspect")["protection"]["blocked"]
+        blocked(selected, True, ports=(32001,))
+        xt6("-t", "mangle", "-D", "POSTROUTING", "-j", "OTHER_V6")
+        xt6("-t", "mangle", "-D", "OTHER_V6", "-j", "ACCEPT")
+        old = json.loads(guard.read_bytes())["ID"]
+        print("PASS self-check puts protection before a foreign ACCEPT chain")
         xt6(
             "-t",
             "mangle",

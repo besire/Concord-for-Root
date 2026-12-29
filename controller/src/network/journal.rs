@@ -147,17 +147,18 @@ fn disable_offload(store: &Store, s: &mut Session, run: &NetRun<'_>) -> Result<(
     Ok(())
 }
 
-fn restore_offload(s: &Session, run: &NetRun<'_>) -> Result<()> {
-    if let Some(values) = &s.offload {
-        for ((tool, scope, key, _), value) in OFFLOAD.into_iter().zip(values) {
-            if value == "null" {
-                run(tool, &["delete", scope, key])?;
-            } else {
-                run(tool, &["put", scope, key, value])?;
-            }
+fn restore_offload(s: &Session, run: &NetRun<'_>) {
+    let Some(values) = &s.offload else { return };
+    for ((tool, scope, key, disabled), value) in OFFLOAD.into_iter().zip(values) {
+        if !run(tool, &["get", scope, key]).is_ok_and(|v| v.trim() == disabled) {
+            continue;
         }
+        let _ = if value == "null" {
+            run(tool, &["delete", scope, key])
+        } else {
+            run(tool, &["put", scope, key, value])
+        };
     }
-    Ok(())
 }
 
 pub fn attach(store: &Store, s: &mut Session, run: &NetRun<'_>) -> Result<()> {
@@ -256,7 +257,7 @@ pub fn detach(store: &Store, s: &mut Session, run: &NetRun<'_>) -> Result<()> {
             .collect::<Vec<_>>(),
         );
     }
-    restore_offload(s, run)?;
+    restore_offload(s, run);
     store.remove(CAPTURE_FILE)
 }
 
@@ -267,7 +268,7 @@ pub fn detach_current(store: &Store, run: &NetRun<'_>) -> Result<bool> {
         return Ok(false);
     };
     if s.boot != boot_id()? {
-        restore_offload(&s, run)?;
+        restore_offload(&s, run);
         store.remove(CAPTURE_FILE)?;
         return Ok(false);
     }

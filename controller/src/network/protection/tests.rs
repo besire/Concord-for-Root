@@ -26,7 +26,7 @@ fn guard_readback_and_teardown() {
         let dump = build(&rows);
         assert!(p.matches(&dump, v6));
         let jump = "-A POSTROUTING -o wlan0 -j rom";
-        assert!(p.matches(&format!("-N rom\n{jump}\n{dump}"), v6));
+        assert!(!p.matches(&format!("-N rom\n{jump}\n-A rom -j ACCEPT\n{dump}"), v6));
         assert!(!p.matches(&format!("{jump}\n{dump}"), v6));
         assert!(!p.matches(&format!("{dump}{}", rows[0]), v6));
         assert!(!p.matches(&format!("-N rom\n-A {users} -j rom\n{dump}"), v6));

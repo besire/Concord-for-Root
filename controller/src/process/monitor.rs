@@ -631,7 +631,7 @@ impl Controller {
                         });
                     let ok = result.is_ok();
                     let repaired = result.unwrap_or(false);
-                    if repaired || !ok {
+                    if !ok {
                         drain(events.as_raw_fd(), &mut buf);
                     }
                     let after = default_sources(&network::system_run);

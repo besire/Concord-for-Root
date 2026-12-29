@@ -128,15 +128,11 @@ fn compact_dual_stack_policy() {
                     if dns.is_empty() { 4 } else { 5 }
                 );
                 let body = rows.join("\n");
-                for suffix in ["O", "D"] {
-                    let chain = format!("-A CFR_1234abcd_{suffix}");
-                    assert_eq!(
-                        body.contains(&format!(
-                            "{chain} -o lo -j RETURN\n{chain} -o tun+ -j RETURN"
-                        )),
-                        suffix == "O" || !dns.is_empty()
-                    );
-                }
+                assert!(!body.contains("-A CFR_1234abcd_O -o tun+"));
+                assert_eq!(
+                    body.contains("-A CFR_1234abcd_D -o tun+ -j RETURN"),
+                    !dns.is_empty()
+                );
                 assert!(body.contains("-A CFR_1234abcd_L -j MARK --set-xmark 0x0/0xf000000"));
                 assert!(!body.contains("addrtype") && !body.contains("REDIRECT"));
                 assert!(body.contains("--uid-owner 0 --gid-owner 3005 -j RETURN"));
