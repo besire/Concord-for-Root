@@ -31,13 +31,7 @@ pub fn local(port: u16) -> SocketAddr {
 }
 
 impl Controller {
-    pub fn request(
-        &self,
-        method: &str,
-        path: &str,
-        data: Option<&Value>,
-        timeout: Duration,
-    ) -> Result<Box<dyn Read>> {
+    fn api_socket(&self, timeout: Duration) -> Result<(Socket, String)> {
         let pid = self.pid().ok_or_else(|| anyhow!(OFFLINE))?;
         // Listeners may be briefly exchanged on a hot reload.
         for attempt in 0..=5 {
@@ -51,24 +45,30 @@ impl Controller {
             pause();
         }
         let key = self.store.read("secret").map_err(|_| anyhow!(OFFLINE))?;
-        let headers = [
-            (
-                "Authorization",
-                format!("Bearer {}", String::from_utf8_lossy(&key)),
-            ),
-            ("Content-Type", String::from("application/json")),
-        ];
-        let data = data.map(json_bytes).unwrap_or_default();
-        let addr = local(self.opts.ports.api);
-        let socket =
-            Socket::connect(addr, Instant::now() + timeout).map_err(|_| anyhow!(UNREACHABLE))?;
+        let socket = Socket::connect(local(self.opts.ports.api), Instant::now() + timeout)
+            .map_err(|_| anyhow!(UNREACHABLE))?;
+        Ok((socket, format!("Bearer {}", String::from_utf8_lossy(&key))))
+    }
+
+    pub fn request(
+        &self,
+        method: &str,
+        path: &str,
+        data: Option<&Value>,
+        timeout: Duration,
+    ) -> Result<Box<dyn Read>> {
+        let (socket, auth) = self.api_socket(timeout)?;
         let response = http::exchange(
             socket,
             method,
-            &addr.to_string(),
+            &local(self.opts.ports.api).to_string(),
             path,
-            &headers.each_ref().map(|(k, v)| (*k, v.as_str())),
-            &data,
+            &[
+                ("Connection", "close"),
+                ("Authorization", &auth),
+                ("Content-Type", "application/json"),
+            ],
+            &data.map(json_bytes).unwrap_or_default(),
         )
         .map_err(|_| anyhow!(UNREACHABLE))?;
         let code = response.status;
