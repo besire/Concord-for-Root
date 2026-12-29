@@ -4,7 +4,6 @@ use crate::{
     Controller, config,
     network::{Target, read_session},
     pause,
-    settings::SETTINGS,
 };
 use anyhow::{Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
@@ -156,9 +155,6 @@ impl Controller {
             if target.dns == "device" {
                 dns_overlay(self, doc, target)?;
             }
-            if !self.store.exists(SETTINGS) && doc["sniffer"]["enable"] == true {
-                doc["sniffer"]["override-destination"] = (target.dns != "device").into();
-            }
             // A domain-only private rule set cannot prove the SOCKS echo route.
             if let Some(rules) = doc["rules"].as_array_mut()
                 && rules.iter().any(|r| r == "RULE-SET,private,DIRECT")
@@ -208,6 +204,32 @@ impl Controller {
 mod tests {
     use super::*;
     use crate::store::TestDir;
+    #[test]
+    fn device_dns_keeps_the_sniffer_setting() -> Result<()> {
+        use crate::settings::{Preferences, SETTINGS};
+        let dir = TestDir::new();
+        let store = &dir.store;
+        let ctl = Controller::new(store.clone(), store.path("bin/ctl"));
+        let mut plan = crate::network::read_access(store)?;
+        plan.dns = "device".into();
+        store.save_json(crate::network::ACCESS_FILE, &plan)?;
+        let target = Target {
+            dns: plan.dns,
+            ..Default::default()
+        };
+        let bytes = b"proxies: [{name: A, type: socks5}]\nproxy-groups: [{name: Main, type: select, proxies: [A]}]\nrules: [\"MATCH,Main\"]\n";
+        for expected in [true, false] {
+            if !expected {
+                store.save_json(SETTINGS, &json!({"engine":{"override":false}}))?;
+            }
+            let opts = Preferences::load(store)?;
+            let base = config::with_mode(store, &opts, bytes, "rule")?;
+            let doc = config::decode(&ctl.overlay(&base, &target)?)?;
+            assert_eq!(doc["sniffer"]["override-destination"], expected);
+        }
+        Ok(())
+    }
+
     #[test]
     fn dual_dns_is_local_and_bootstraps_independently() -> Result<()> {
         let dir = TestDir::new();
