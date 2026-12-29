@@ -681,7 +681,7 @@
       <section hidden id="backup">
         <div class="surface form">
           <h2>备份设置</h2>
-          <p>导出模块设置、应用名单、Wi-Fi 名称名单、每份配置的名称和本地规则。请妥善保管备份。不含订阅地址、节点、密码和控制密钥。</p>
+          <p>导出模块设置、应用名单、自动暂停的 Wi-Fi 名称、每份配置的名称和本地规则。不含订阅地址、节点、密码和控制密钥。</p>
           <p>JSON 文件保存在 /sdcard/Download/，其中包含应用包名和自定义域名，请妥善保管。</p>
           <button id="exportBackup" class="primary">导出 JSON</button>
           <p id="backupResult" role="status" hidden></p>
@@ -763,7 +763,7 @@
           </button>
         </div>
         <p>
-          重载会重新读取本机配置。重启会中断已有连接。暂停接管时保留本机代理端口，重启后恢复接管。
+          重载会重新读取本机配置。暂停接管时保留本机代理端口。重启会断开连接，结束手动暂停，并重新检查 Wi-Fi 名单。
         </p>
       </section>
       <section hidden id="filters">
