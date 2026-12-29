@@ -671,3 +671,79 @@ fn subscription_schedule_and_failed_update() -> Result<()> {
     assert!(f.public()["profiles"][0].get("updateHours").is_none());
     Ok(())
 }
+
+#[test]
+fn backup_excludes_credentials_and_restores_named_rules() -> Result<()> {
+    let dir = TestDir::new();
+    let store = &dir.store;
+    let mut ctl = crate::Controller::new(store.clone(), store.path("ctl"));
+    ctl.core = std::fs::canonicalize(
+        std::env::var_os("CFR_TEST_CORE").unwrap_or_else(|| "../work/concord".into()),
+    )?;
+    let access = json!({"network":"loopback","mode":"include","allow":["org.example.app"],"deny":[],"dns":"system","enabled":true});
+    ctl.run("access", json_bytes(&access).as_slice())?;
+    ctl.run("preferences", br#"{"timeout":3100}"#.as_slice())?;
+    let sub =
+        json!({"name":"Personal","link":"https://example.test/token","agent":"PrivateClient"});
+    command_with(&ctl, "add", &json_bytes(&sub), &mut |_, _, _| {
+        Ok((b"proxies: [{name: HiddenNode, type: socks5, server: 192.0.2.1, port: 1080, username: name, password: HiddenPassword}]".to_vec(), None))
+    })?;
+    let page = rule_page(store, b"{}")?;
+    let rules = json!([{"type":"DOMAIN","value":"site.test","target":"DIRECT"}]);
+    command(
+        &ctl,
+        "override",
+        &json_bytes(&json!({"id":page["id"],"revision":page["revision"],"custom":rules})),
+    )?;
+    let out = ctl.backup(&Store::new(store.path("Download")))?;
+    let text = std::fs::read_to_string(out["path"].as_str().unwrap())?;
+    let mut data: Value = serde_json::from_str(&text)?;
+    assert_eq!(
+        data,
+        json!({"settings":ctl.opts,"access":access,"profiles":[{"name":"Personal","rules":rules}]})
+    );
+    assert!(!text.contains("Hidden") && !text.contains("token") && !text.contains("PrivateClient"));
+
+    ctl.run("preferences", br#"{"timeout":2000}"#.as_slice())?;
+    let mut empty = access.clone();
+    empty["allow"] = json!([]);
+    ctl.run("access", json_bytes(&empty).as_slice())?;
+    let page = rule_page(store, b"{}")?;
+    command(
+        &ctl,
+        "override",
+        &json_bytes(&json!({"id":page["id"],"revision":page["revision"],"custom":[]})),
+    )?;
+    command(
+        &ctl,
+        "add",
+        &json_bytes(&json!({"name":"Local","content":source("LocalNode")})),
+    )?;
+    data["profiles"] = json!([{"name":"Missing","rules":[]},{"name":"Local","rules":rules},{"name":"Personal","rules":rules}]);
+    for (key, value) in [
+        ("settings", json!({"timeout":-1})),
+        ("access", json!({})),
+        (
+            "profiles",
+            json!([{"name":"Personal","rules":[{"target":"Missing"}]}]),
+        ),
+    ] {
+        let mut invalid = data.clone();
+        invalid[key] = value;
+        assert!(
+            ctl.run("restore-settings", json_bytes(&invalid).as_slice())
+                .is_err()
+        );
+        assert_eq!(ctl.opts.timeout, 2000);
+        assert!(crate::network::read_access(store)?.allow.is_empty());
+    }
+    let restored = ctl.run("restore-settings", json_bytes(&data).as_slice())?;
+    assert_eq!(restored["skippedProfiles"], json!(["Missing"]));
+    assert_eq!(restored["settings"]["timeout"], 3100);
+    assert_eq!(restored["access"], access);
+    assert_eq!(rule_page(store, b"{}")?["custom"], rules);
+    assert!(String::from_utf8(store.read("active.yaml")?)?.contains("site.test,DIRECT"));
+    command(&ctl, "activate", &json_bytes(&json!({"id":page["id"]})))?;
+    assert_eq!(rule_page(store, b"{}")?["custom"], rules);
+    Ok(())
+}

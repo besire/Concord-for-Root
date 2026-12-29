@@ -2085,6 +2085,7 @@ async function update(action, data) {
         "rollback",
         "sample",
         "remove",
+        "restore-settings",
         "restart",
       ].includes(action)
     ) {

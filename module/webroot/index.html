@@ -603,6 +603,11 @@
                 ></span
               ><svg aria-hidden="true"><use href="#next" /></svg>
             </button>
+            <button class="row" data-page="backup" data-match="导出 导入 备份 恢复 设置 名单 本地规则 JSON">
+              <span class="emblem"><svg aria-hidden="true"><use href="#file" /></svg></span>
+              <span class="desc"><b>备份与恢复</b><small>模块设置、应用名单与本地规则</small></span>
+              <svg aria-hidden="true"><use href="#next" /></svg>
+            </button>
           </div>
         </div>
         <div class="menuGroup">
@@ -672,6 +677,21 @@
         </div>
         <p id="noSetting" hidden>没有匹配项，试试「DNS」「开机」或「测速」。</p>
         <p class="aboutLine">Concord for Root · 0.1.0-alpha.9</p>
+      </section>
+      <section hidden id="backup">
+        <div class="surface form">
+          <h2>备份设置</h2>
+          <p>导出模块设置、应用名单、每份配置的名称和本地规则。不含订阅地址、节点、密码和控制密钥。</p>
+          <p>JSON 文件保存在 /sdcard/Download/，其中包含应用包名和自定义域名，请妥善保管。</p>
+          <button id="exportBackup" class="primary">导出 JSON</button>
+          <p id="backupResult" role="status" hidden></p>
+        </div>
+        <div class="surface form">
+          <h2>从文件恢复</h2>
+          <p>先导入所需配置，再按名称恢复本地规则。同名配置按顺序匹配，未找到的会跳过。修改端口或本机代理认证前需停止服务。</p>
+          <input type="file" id="backupFile" accept=".json,application/json" hidden />
+          <button id="importBackup" class="primary">选择备份文件</button>
+        </div>
       </section>
       <section hidden id="service">
         <div class="surface form">

@@ -85,6 +85,7 @@ impl Controller {
                 | "override"
                 | "access"
                 | "preferences"
+                | "restore-settings"
                 | "mode"
                 | "choose"
                 | "unfix"
@@ -197,6 +198,13 @@ impl Controller {
                     &input(action, source)?,
                     &mut |link, agent, via| self.download(command, link, agent, via),
                 )?;
+            }
+            "backup" => return self.backup(&crate::store::Store::new("/sdcard/Download")),
+            "restore-settings" => {
+                let skipped = self.restore_settings(&input(action, source)?)?;
+                let mut status = self.status();
+                status["skippedProfiles"] = json!(skipped);
+                return Ok(status);
             }
             "access" => self.store_access(&input(action, source)?)?,
             "preferences" => self.change_preferences(&input(action, source)?)?,

@@ -2,6 +2,8 @@
 //! Publish the prepared index only after replacing/reading back the active
 //! document. The immutable source and the previous revision stay recoverable.
 
+mod backup;
+
 use std::collections::HashSet;
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};

@@ -5,6 +5,7 @@
 const manager = (() => {
   const pages = {
     service: "服务管理",
+    backup: "备份与恢复",
     filters: "网络过滤",
     ports: "端口设置",
     engine: "核心参数",
@@ -367,6 +368,7 @@ const manager = (() => {
         );
       }
     }
+    $("importBackup").disabled = busy;
     $("clearDNS").disabled = !ready || !state.capture?.dns;
     $("rebuild").disabled = !ready || p.network !== "apps" || paused;
     $("profileActions").hidden = !state.configured;
@@ -1414,6 +1416,55 @@ const manager = (() => {
         "preferences",
         JSON.stringify({ autoRestart: !options().autoRestart }),
       );
+    $("exportBackup").onclick = async () => {
+      $("backupResult").hidden = true;
+      $("exportBackup").disabled = true;
+      try {
+        const result = await command("backup");
+        txt("backupResult", result.path);
+        $("backupResult").hidden = false;
+      } catch (error) {
+        notice(error.message);
+      } finally {
+        $("exportBackup").disabled = false;
+      }
+    };
+    $("importBackup").onclick = () => $("backupFile").click();
+    $("backupFile").onchange = async (event) => {
+      const file = event.target.files[0];
+      event.target.value = "";
+      if (!file || busy) return;
+      if (file.size > 2097152) return notice("文件超过 2 MiB");
+      const view = generation;
+      try {
+        const data = await file.text();
+        if (view !== generation) return;
+        sheet("恢复备份？", [
+          "将覆盖模块设置、应用名单和同名配置的本地规则，可能改变当前网络接管及异常阻断。",
+          [
+            "确认恢复",
+            async () => {
+              $("backupResult").hidden = true;
+              if (!(await update("restore-settings", data))) return;
+              const names = state.skippedProfiles;
+              txt(
+                "backupResult",
+                names.length
+                  ? "已恢复，未找到同名配置，已跳过 " + names.join("、")
+                  : "已恢复设置、应用名单和本地规则",
+              );
+              $("backupResult").hidden = false;
+              if (state.capture?.dns) await update("reload");
+            },
+            false,
+            true,
+          ],
+          ["取消"],
+        ]);
+      } catch {
+        if (view === generation) notice("无法读取备份文件");
+      }
+    };
     $("clearDNS").onclick = () => serviceCommand("flush-dns");
     $("rebuild").onclick = () => serviceCommand("restore");
     $("stopForPorts").onclick = () =>
