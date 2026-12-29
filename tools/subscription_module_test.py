@@ -75,11 +75,10 @@ def test(d):
         assert not (home / "control.sock").exists() and snapshot() == initial
         assert "变化" in send("choose", choice, fail=True)["error"]
         server.profile = nodes.replace("name: B,", "name: C,").encode()
-        assert (
-            "已选节点"
-            in send("sync", json.dumps({"id": added["active"]}), fail=True)["error"]
-        )
-        assert run("status")["planned"] == {"name": "B"} and snapshot() == initial
+        changed = send("sync", json.dumps({"id": added["active"]}))
+        assert changed["selectionChanges"] == [{"group": "PROXY", "previous": "B", "now": "A"}]
+        assert changed["planned"] == {"name": "A"} and snapshot() == initial
+        run("rollback")
         server.profile = nodes.encode()
         with without_extensions(d, "addrtype", "CT"):
             try:

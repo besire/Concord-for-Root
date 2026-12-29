@@ -13,7 +13,13 @@ jobs:
           persist-credentials: false
       # tools/controller.sh runs fmt, host and Android Clippy, and Rust tests.
       - uses: ./.github/actions/build
-      - name: Linux controller contracts
+      - name: Prepare Android and network test dependencies
+        run: |
+          bash tools/ci_net_setup.sh
+          # The test chroot has no modprobe to load legacy tables on demand.
+          sudo modprobe -a binfmt_misc veth nft_compat xt_TPROXY xt_owner xt_mark \
+            iptable_mangle ip6table_mangle iptable_filter ip6table_filter iptable_raw iptable_nat
+      - name: Linux controller and Android module contracts
         run: |
           source tools/rust_env.sh
           export NO_PROXY='*' no_proxy='*'
@@ -31,6 +37,17 @@ jobs:
             unshare -Urn bash -ec 'ip link set lo up; python3 -B -u "tools/$1.py"' _ "$suite"
             echo "::endgroup::"
           done
+          failed=0
+          for backend in nft legacy; do
+            for suite in module_test subscription_module_test network_test protection_test \
+                recovery_test recovery_fixed_test recovery_reap_test; do
+              echo "::group::$backend $suite"
+              sudo unshare --net env CFR_BUILD="$CACHE" CFR_XTABLES="$backend" NO_PROXY='*' no_proxy='*' \
+                python3 -B -u "tools/$suite.py" || failed=1
+              echo "::endgroup::"
+            done
+          done
+          exit "$failed"
       - name: Offline WebUI in Chromium
         run: |
           python3 -m venv "$RUNNER_TEMP/ui"

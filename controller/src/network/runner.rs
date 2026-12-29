@@ -59,7 +59,8 @@ pub fn system_run(name: &str, args: &[&str]) -> Result<String, RunError> {
             command.args(["-w", "2", "--noflush"]);
             rules.as_bytes()
         }
-        ("settings", ["get", "global", "private_dns_mode"])
+        ("dumpsys", ["wifi"])
+        | ("settings", ["get", "global", "private_dns_mode"])
         | ("settings", [_, "global", "tether_offload_disabled", ..])
         | ("device_config", [_, "connectivity", "override_tether_enable_bpf_offload", ..])
         | ("cmd" | "ip" | "iptables" | "ip6tables", _) => {

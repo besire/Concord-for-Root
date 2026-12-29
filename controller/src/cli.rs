@@ -152,6 +152,10 @@ impl Controller {
         }
         match action {
             "apps" => return network::list_apps(&network::system_run),
+            "wifi-list" => {
+                return Ok(json!({"names":network::read_access(&self.store)?.wifi_pause}));
+            }
+            "wifi-current" => return Ok(json!({"name":Self::current_wifi()})),
             "groups" => return self.groups(),
             "connections" => return self.connections(),
             "history" => return Ok(self.history()),
@@ -181,7 +185,7 @@ impl Controller {
                 );
                 self.call("POST", "/cache/dns/flush", None)?;
             }
-            "pause" => self.pause_service()?,
+            "pause" => self.pause_service(b"1")?,
             "stop" | "uninstall" => {
                 self.stop_service()?;
                 if action == "uninstall" {

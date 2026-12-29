@@ -24,6 +24,11 @@ cd qemu-9.0.0
 if ! grep -q 'case IP_TRANSPARENT:' linux-user/syscall.c; then
   sed -i '/case IP_RECVTOS:/a\        case IP_TRANSPARENT:\n        case IP_RECVORIGDSTADDR:' linux-user/syscall.c
 fi
+# The route watcher needs rule notifications. QEMU 9 otherwise returns EINVAL
+# on the first ip rule add. Both sides use the same little-endian messages.
+if ! grep -q 'case RTM_NEWRULE:' linux-user/fd-trans.c; then
+  sed -i '0,/case RTM_NEWROUTE:/s//case RTM_NEWRULE:\n    case RTM_DELRULE:\n        break;\n    case RTM_NEWROUTE:/' linux-user/fd-trans.c
+fi
 mkdir -p build-net
 cd build-net
 ../configure --target-list=aarch64-linux-user --static --disable-docs --disable-werror --disable-download --without-default-features --enable-linux-user --disable-system

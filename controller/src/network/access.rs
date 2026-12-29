@@ -29,6 +29,8 @@ pub struct AccessPlan {
     pub tether: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub protect: bool,
+    #[serde(default, rename = "wifiPause", skip_serializing_if = "Vec::is_empty")]
+    pub wifi_pause: Vec<String>,
     #[serde(default)]
     pub enabled: bool,
     pub mode: String,
@@ -198,7 +200,7 @@ fn access_field(name: &str, value: &Value) -> bool {
     match name {
         "network" | "mode" | "dns" => value.is_string(),
         "enabled" | "protect" | "ipv6" | "tether" => value.is_boolean(),
-        "allow" | "deny" => value
+        "allow" | "deny" | "wifiPause" => value
             .as_array()
             .is_some_and(|items| items.iter().all(|item| item.is_string() || item.is_null())),
         "filter" => value.is_object(),
@@ -209,7 +211,17 @@ fn access_field(name: &str, value: &Value) -> bool {
 pub fn parse_access(data: &[u8]) -> Result<AccessPlan> {
     const ERROR: &str = "应用访问控制设置不完整";
     const FIELDS: &[&str] = &[
-        "filter", "network", "ipv6", "tether", "protect", "enabled", "mode", "allow", "deny", "dns",
+        "filter",
+        "network",
+        "ipv6",
+        "tether",
+        "protect",
+        "enabled",
+        "mode",
+        "allow",
+        "deny",
+        "dns",
+        "wifiPause",
     ];
     // The access command has a strict schema, while an older capture journal
     // tolerates unrecognized fields inside its snapshot of the same filter.
@@ -241,6 +253,10 @@ pub fn parse_access(data: &[u8]) -> Result<AccessPlan> {
     );
     plan.filter.check()?;
     if plan.protect {
+        ensure!(
+            plan.wifi_pause.is_empty(),
+            "异常阻断与 Wi-Fi 自动暂停不能同时启用"
+        );
         ensure!(
             plan.network == "apps"
                 && plan.enabled

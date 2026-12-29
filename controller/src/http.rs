@@ -35,7 +35,10 @@ impl Socket {
         std::thread::Builder::new().spawn(move || {
             let _ = send.send((host.as_str(), port).to_socket_addrs());
         })?;
-        let mut addresses = recv.recv_timeout(left(until)?)??.peekable();
+        let mut addresses = recv
+            .recv_timeout(left(until)?)?
+            .map_err(|_| io::Error::from(io::ErrorKind::NotFound))?
+            .peekable();
         while let Some(addr) = addresses.next() {
             let budget = left(until)?;
             let timeout = if addresses.peek().is_some() {

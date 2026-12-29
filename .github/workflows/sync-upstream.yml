@@ -11,14 +11,13 @@ name: Sync Upstream Concord
         required: false
         type: string
       dry_run:
-        description: Build and verify without pushing to main or publishing a release
+        description: Build and verify without pushing a branch or opening a pull request
         required: false
         default: false
         type: boolean
 
 permissions:
-  contents: write
-  issues: write
+  contents: read
 
 concurrency:
   group: sync-upstream-concord
@@ -61,8 +60,7 @@ jobs:
           else
             commit=$obj_sha
           fi
-          encoded=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$tag")
-          archive_url="https://codeload.github.com/concord-net/concord/tar.gz/refs/tags/$encoded"
+          archive_url="https://codeload.github.com/concord-net/concord/tar.gz/$commit"
           changed=false
           if [[ "$tag" != "$current" ]]; then
             changed=true
@@ -79,6 +77,12 @@ jobs:
   sync:
     needs: check
     if: needs.check.outputs.changed == 'true' || inputs.dry_run
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      base: ${{ steps.checkout.outputs.commit }}
+      patch: ${{ steps.changes.outputs.patch }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -89,9 +93,10 @@ jobs:
       DRY_RUN: ${{ inputs.dry_run || false }}
     steps:
       - uses: actions/checkout@v6
+        id: checkout
         with:
           ref: main
-          fetch-depth: 0
+          persist-credentials: false
       - name: Provision toolchains
         run: bash tools/ci_setup.sh --toolchains-only
       - name: Fetch and prepare new upstream Concord source
@@ -110,7 +115,6 @@ jobs:
           (cd work/core && cargo fetch --locked --target "$target" --target x86_64-unknown-linux-gnu)
           (cd controller && cargo fetch --target "$target" --target x86_64-unknown-linux-gnu)
       - name: Finalize locks and bump module version
-        id: bump
         run: |
           set -euo pipefail
           rust=$(jq -er '.toolchain.rust' sources.lock.json)
@@ -119,13 +123,7 @@ jobs:
           if [[ "${{ needs.check.outputs.changed }}" == "true" ]]; then
             flags+=(--bump-version)
           fi
-          out=$(python3 -B tools/bump_concord.py --stage finalize "${flags[@]}")
-          echo "$out"
-          next=$(sed -n 's/^NEXT_VERSION=//p' <<<"$out" | tail -n 1)
-          if [[ -z "$next" ]]; then
-            next=$(sed -n 's/^version=//p' module/module.prop)
-          fi
-          echo "next_version=$next" >> "$GITHUB_OUTPUT"
+          python3 -B tools/bump_concord.py --stage finalize "${flags[@]}"
       - name: Build and verify release artifacts
         run: |
           bash tools/build.sh
@@ -156,36 +154,13 @@ jobs:
           python -m playwright install --with-deps chromium --only-shell
           python -B tools/ui_test.py
           python -B tools/ui_subscription_test.py
-      - name: Commit, tag, and publish Pre-release
+      - name: Collect verified changes
+        id: changes
         if: needs.check.outputs.changed == 'true' && env.DRY_RUN != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NEXT_VERSION: ${{ steps.bump.outputs.next_version }}
         run: |
-          set -euo pipefail
-          tag="v$NEXT_VERSION"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add sources.lock.json module/module.prop module/webroot/index.html \
-            controller/Cargo.toml controller/Cargo.lock README.md docs/ARCHITECTURE.md
-          git commit -m "chore(core): sync upstream Concord $UPSTREAM_TAG ($tag)" \
-            -m "Automatically synced from concord-net/concord $UPSTREAM_TAG ($UPSTREAM_COMMIT) after passing full build, release_guard, Rust tests, contract suites, and Chromium UI verification."
-          git tag -a "$tag" -m "Concord for Root $NEXT_VERSION (Concord $UPSTREAM_TAG)"
-          git push origin main "$tag"
-          cd dist
-          sha256sum -c SHA256SUMS
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
-            --title "Concord for Root $tag (Concord $UPSTREAM_TAG)" \
-            --notes "$(cat <<EOF
-          Automated upstream sync to **Concord \`$UPSTREAM_TAG\`** (\`$UPSTREAM_COMMIT\`).
-
-          - Upstream release: $UPSTREAM_URL
-          - Verified automatically in GitHub Actions: full Android arm64 + Linux build, \`release_guard.py\`, Rust tests, 12 Linux controller contract suites, and offline Chromium WebUI tests.
-          - License: \`GPL-3.0-or-later\`. Install \`Concord-for-Root-$NEXT_VERSION-arm64.zip\` and verify against \`SHA256SUMS\`.
-          EOF
-          )" \
-            Concord-for-Root-*-arm64.zip Concord-for-Root-*-source.zip \
-            Concord-Preview.html SHA256SUMS build.json
+          git diff -- sources.lock.json module/module.prop module/webroot/index.html \
+            controller/Cargo.toml controller/Cargo.lock README.md docs/ARCHITECTURE.md > "$RUNNER_TEMP/sync.patch"
+          echo "patch=$(base64 -w0 "$RUNNER_TEMP/sync.patch")" >> "$GITHUB_OUTPUT"
       - name: Report sync failure via Issue
         if: failure() && needs.check.outputs.changed == 'true' && env.DRY_RUN != 'true'
         env:
@@ -207,3 +182,37 @@ jobs:
           else
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
           fi
+
+  propose:
+    needs: [check, sync]
+    if: needs.check.outputs.changed == 'true' && !inputs.dry_run
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.sync.outputs.base }}
+      - name: Open upstream review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_TAG: ${{ needs.check.outputs.tag }}
+          UPSTREAM_COMMIT: ${{ needs.check.outputs.commit }}
+          UPSTREAM_URL: ${{ needs.check.outputs.release_url }}
+          PATCH: ${{ needs.sync.outputs.patch }}
+        run: |
+          branch="sync/concord-$UPSTREAM_COMMIT"
+          existing=$(gh pr list --base main --head "$branch" --json number --jq '.[0].number // empty')
+          if [[ -n "$existing" ]]; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          base64 -d <<<"$PATCH" | git apply --index
+          git commit -m "chore(core): sync upstream Concord $UPSTREAM_TAG ($UPSTREAM_COMMIT)"
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --base main --head "$branch" --title "Sync Concord $UPSTREAM_TAG" \
+            --body "Upstream Concord [$UPSTREAM_TAG]($UPSTREAM_URL)
+
+          Commit: https://github.com/concord-net/concord/commit/$UPSTREAM_COMMIT
+
+          Review the core changes before merging. A maintainer can push the module version tag after merge to trigger Release."

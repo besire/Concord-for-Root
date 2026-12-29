@@ -680,7 +680,7 @@ fn backup_excludes_credentials_and_restores_named_rules() -> Result<()> {
     ctl.core = std::fs::canonicalize(
         std::env::var_os("CFR_TEST_CORE").unwrap_or_else(|| "../work/concord".into()),
     )?;
-    let access = json!({"network":"loopback","mode":"include","allow":["org.example.app"],"deny":[],"dns":"system","enabled":true});
+    let access = json!({"network":"loopback","mode":"include","allow":["org.example.app"],"deny":[],"dns":"system","enabled":true,"tether":true,"wifiPause":["家, 5G"]});
     ctl.run("access", json_bytes(&access).as_slice())?;
     ctl.run("preferences", br#"{"timeout":3100}"#.as_slice())?;
     let sub =
@@ -707,6 +707,8 @@ fn backup_excludes_credentials_and_restores_named_rules() -> Result<()> {
     ctl.run("preferences", br#"{"timeout":2000}"#.as_slice())?;
     let mut empty = access.clone();
     empty["allow"] = json!([]);
+    empty["tether"] = json!(false);
+    empty["wifiPause"] = json!([]);
     ctl.run("access", json_bytes(&empty).as_slice())?;
     let page = rule_page(store, b"{}")?;
     command(
@@ -740,7 +742,9 @@ fn backup_excludes_credentials_and_restores_named_rules() -> Result<()> {
     let restored = ctl.run("restore-settings", json_bytes(&data).as_slice())?;
     assert_eq!(restored["skippedProfiles"], json!(["Missing"]));
     assert_eq!(restored["settings"]["timeout"], 3100);
-    assert_eq!(restored["access"], access);
+    assert_eq!(restored["wifiConfigured"], true);
+    assert!(restored["access"].get("wifiPause").is_none());
+    assert_eq!(json!(crate::network::read_access(store)?), access);
     assert_eq!(rule_page(store, b"{}")?["custom"], rules);
     assert!(String::from_utf8(store.read("active.yaml")?)?.contains("site.test,DIRECT"));
     command(&ctl, "activate", &json_bytes(&json!({"id":page["id"]})))?;

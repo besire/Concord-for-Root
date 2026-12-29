@@ -575,6 +575,9 @@ impl Controller {
                     }
                     file
                 };
+                let mut wifi = network::read_access(&ctl.store)
+                    .ok()
+                    .and_then(|p| p.matched_wifi());
                 let mut before = default_sources(&network::system_run);
                 let mut failures = 0;
                 let mut lost_target = None;
@@ -592,9 +595,13 @@ impl Controller {
                         failures = 0;
                         continue;
                     }
-                    let result = ctl.store.lock(NETWORK_LOCK).and_then(|_lock| {
-                        check_routes(&ctl, &mut lost_target, &network::system_run)
-                    });
+                    // A retry can also consume a Wi-Fi change during backoff.
+                    let result = ctl
+                        .check_wifi(&mut wifi, lost_target.is_some())
+                        .and_then(|()| {
+                            let _lock = ctl.store.lock(NETWORK_LOCK)?;
+                            check_routes(&ctl, &mut lost_target, &network::system_run)
+                        });
                     let ok = result.is_ok();
                     let repaired = result.unwrap_or(false);
                     if repaired || !ok {

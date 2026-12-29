@@ -4,7 +4,7 @@
 
 mod backup;
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -109,6 +109,8 @@ pub(super) struct Item {
     nodes: i64,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     skipped: Vec<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    removed_choices: BTreeMap<String, String>,
     hash: String,
     updated: i64,
     pub(super) sample: bool,
@@ -384,6 +386,13 @@ pub fn describe_profiles(store: &Store, out: &mut Value) {
         Ok(lib) => {
             if let Some(active) = lib.current() {
                 out["hasVisibleGroups"] = (!active.no_visible || out["mode"] == "global").into();
+                if !active.removed_choices.is_empty() {
+                    out["selectionChanges"] = active
+                        .removed_choices
+                        .iter()
+                        .map(|(group, name)| json!({"group":group, "previous":name}))
+                        .collect();
+                }
                 out["active"] = lib.active.into();
                 out["rollback"] = lib.back.is_some().into();
                 out["profiles"] = Value::Array(lib.items.iter().map(Item::public_info).collect());
@@ -439,7 +448,7 @@ fn content_bytes<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<u8>, D::
 // Concord persists explicit choices as a JSON string map, including pinned
 // automatic groups. A transient winner of a latency test isn't a user choice.
 // Ignore old entries that aren't part of the active graph.
-pub(crate) fn saved_choices(store: &Store) -> Result<std::collections::BTreeMap<String, String>> {
+pub(crate) fn saved_choices(store: &Store) -> Result<BTreeMap<String, String>> {
     ensure!(
         !store.path("runtime").is_symlink() && !store.path("runtime/selected.bin").is_symlink(),
         "节点选择记录路径异常"
@@ -452,29 +461,23 @@ pub(crate) fn saved_choices(store: &Store) -> Result<std::collections::BTreeMap<
     }
 }
 
-fn check_selections(store: &Store, next: &[u8]) -> Result<()> {
-    let picks = saved_choices(store)?;
-    if picks.is_empty() {
-        return Ok(());
+fn removed_choices(store: &Store, next: &[u8]) -> Result<BTreeMap<String, String>> {
+    let mut picks = saved_choices(store)?;
+    if !picks.is_empty() {
+        let previous = super::read_layout(&store.read(ACTIVE)?)?;
+        let proposed = super::read_layout(next)?;
+        picks.retain(|key, name| {
+            previous
+                .groups
+                .iter()
+                .any(|g| g.name == *key && g.members.contains(name))
+                && !proposed
+                    .groups
+                    .iter()
+                    .any(|g| g.name == *key && (g.dynamic || g.members.contains(name)))
+        });
     }
-    let previous = super::read_layout(&store.read(ACTIVE)?)?;
-    let proposed = super::read_layout(next)?;
-    for group in &previous.groups {
-        let Some(pick) = picks.get(&group.name).filter(|p| group.members.contains(p)) else {
-            continue;
-        };
-        ensure!(
-            proposed.groups.iter().any(|g| g.name == group.name
-                && (g.dynamic || g.members.contains(pick))
-                && (g.kind == group.kind
-                    || matches!(
-                        g.kind.as_str(),
-                        "select" | "url-test" | "fallback" | "smart"
-                    ))),
-            "已选节点或策略组不可用，已保留原配置。请切换节点或切到其他配置后再更新"
-        );
-    }
-    Ok(())
+    Ok(picks)
 }
 
 fn add(rt: &impl Runtime, req: Request, sample: bool, fetch: Fetch<'_>) -> Result<()> {
@@ -532,6 +535,7 @@ fn add(rt: &impl Runtime, req: Request, sample: bool, fetch: Fetch<'_>) -> Resul
         item.name = "直连测试".into();
     }
     item.skipped.clear();
+    item.removed_choices.clear();
     let mut source = import_profile(store, &bytes, sample, &mut item.skipped)?;
     let inactive = !req.id.is_empty() && lib.active != req.id;
     if !sample {
@@ -564,7 +568,7 @@ fn add(rt: &impl Runtime, req: Request, sample: bool, fetch: Fetch<'_>) -> Resul
         "配置过多，请先移除不用的配置"
     );
     if !item.link.is_empty() && !item.id.is_empty() && item.id == lib.active {
-        check_selections(store, &source)?;
+        item.removed_choices = removed_choices(store, &source)?;
     }
     item.record(rt, &source)?;
     if inactive {

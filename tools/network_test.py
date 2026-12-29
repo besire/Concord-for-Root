@@ -820,6 +820,8 @@ direct_nodes = nodes + "proxy-groups: [{name: PROXY, type: select, proxies: [DIR
 
 
 def tether_test(d, runtime, save_plan, plan, snapshot):
+    from recovery_test import wait_until
+
     run, _, _, _, home, _, _ = runtime
     for tool in ("settings", "device_config"):
         script = d / "system/bin" / tool
@@ -836,6 +838,16 @@ esac
     hw = d / "run/tether_offload_disabled"
     bpf = d / "run/override_tether_enable_bpf_offload"
     hw.write_text("0\n")
+    wifi = d / "run/home-wifi"
+    dumpsys = d / "system/bin/dumpsys"
+    dumpsys.write_text(
+        """#!/bin/sh
+if [ "$1" = wifi ] && [ -f /run/home-wifi ]; then
+  echo 'mWifiInfo SSID: "Home", Supplicant state: COMPLETED'
+fi
+"""
+    )
+    dumpsys.chmod(0o755)
     Path("/proc/sys/net/ipv4/ip_forward").write_text("1")
     with sp.Popen(
         ["unshare", "--net", "sh", "-c", "echo ready; read finish"],
@@ -862,15 +874,15 @@ esac
             )
 
         initial = snapshot()
-        shared = {**plan, "tether": True}
+        shared = {**plan, "tether": True, "wifiPause": ["Home"]}
         save_plan(shared)
         run("start")
         assert hw.read_text() == "1\n" and bpf.read_text() == "false\n"
         probe("request(0, False, False)")
         rule = ["pref", "21000", "iif", "ap0", "lookup", "main"]
         execute("ip", "-4", "rule", "add", *rule)
-        # QEMU 9 linux-user does not deliver RTM_NEWRULE to the Android guest.
-        run("inspect")
+        journal = home / "capture.json"
+        wait_until(lambda: json.loads(journal.read_bytes())["Target"]["tether"]["interfaces"] == ["ap0"])
         probe("request(0, True, True); request(0, False, False, '192.168.20.2')")
         with socket.socket() as phone:
             phone.settimeout(3)
@@ -880,6 +892,32 @@ esac
             conn, sender = phone.accept()
             conn.close()
             assert sender[0] == "192.168.66.2"
+        # Keep ap0 and its netd rule live while the phone joins and leaves Home.
+        address = ["192.0.2.42/32", "dev", "wlan0"]
+        for retry in (False, True):
+            if retry:
+                # Force a failed repair with no journal left during backoff.
+                busy = ["pref", "9000", "lookup", "main"]
+                execute("ip", "-4", "rule", "add", *busy)
+                execute("ip", "-4", "rule", "del", "pref", "9000", "lookup", "17892")
+                event = home / "route-event.json"
+                wait_until(lambda: event.exists() and not json.loads(event.read_bytes())["ok"])
+                assert not journal.exists()
+            wifi.touch()
+            execute("ip", "addr", "add", *address)
+            if retry:
+                execute("ip", "-4", "rule", "del", *busy)
+            wait_until(lambda: (home / "paused").exists())
+            paused = run("status")
+            assert paused["wifiPaused"] and "capture" not in paused
+            assert snapshot()[0] == initial[0] and hw.read_text() == "0\n" and not bpf.exists()
+            probe("request(0, False, False)")
+            wifi.unlink()
+            execute("ip", "addr", "del", *address)
+            wait_until(lambda: not (home / "paused").exists())
+            assert hw.read_text() == "1\n" and bpf.read_text() == "false\n"
+            probe("request(0, True, True)")
+        print("PASS Wi-Fi pause restores tether offload and leaving resumes capture")
         save_plan({**shared, "dns": "system"})
         probe("request(0, True, False)")
         save_plan(plan)

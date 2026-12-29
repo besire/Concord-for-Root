@@ -210,3 +210,4 @@ mod inspect;
 mod scope;
 mod start;
 mod transaction;
+mod wifi;

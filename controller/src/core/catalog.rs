@@ -11,6 +11,12 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+#[derive(Default, Deserialize, Clone)]
+#[serde(default)]
+pub(super) struct Sample {
+    delay: i64,
+}
+
 #[derive(Serialize, Deserialize, Default, Clone)]
 #[serde(default)]
 pub struct Selector {
@@ -23,6 +29,8 @@ pub struct Selector {
     pub hidden: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fixed: Option<String>,
+    #[serde(skip_serializing)]
+    pub(super) history: Vec<Sample>,
 }
 
 impl Selector {
@@ -94,6 +102,7 @@ impl Controller {
     pub(super) fn group_view(layout: &config::Layout, catalog: &Catalog) -> Result<Value> {
         let mut out = BTreeMap::new();
         let mut types = BTreeMap::new();
+        let mut delays = BTreeMap::new();
         let mut order = Vec::new();
         for spec in &layout.groups {
             let key = &spec.name;
@@ -105,13 +114,16 @@ impl Controller {
                 .clone();
             group.hidden = spec.hidden;
             for member in group.members() {
-                let kind = catalog.proxies.get(member).map_or("", |g| g.kind.as_str());
-                types.insert(member.clone(), kind);
+                let node = catalog.proxies.get(member);
+                types.insert(member.clone(), node.map_or("", |g| g.kind.as_str()));
+                if let Some(last) = node.and_then(|g| g.history.last()) {
+                    delays.insert(member.clone(), last.delay);
+                }
             }
             out.insert(key, group);
             order.push(key);
         }
-        Ok(json!({"groups":out,"order":order,"types":types,"entry":layout.entry()}))
+        Ok(json!({"groups":out,"order":order,"types":types,"delays":delays,"entry":layout.entry()}))
     }
 
     pub fn read_group(&self, key: &str) -> Result<Selector> {
@@ -151,10 +163,10 @@ impl Controller {
 
     pub(crate) fn sync_choice(&self) -> Result<()> {
         if crate::network::read_access(&self.store)?.dns == "device" {
-            let entry = if self.current_mode()? == "global" {
-                "GLOBAL".to_string()
-            } else {
-                config::primary_group(&self.store)
+            let entry = match self.current_mode()?.as_str() {
+                "direct" => return Ok(()),
+                "global" => "GLOBAL".to_string(),
+                _ => config::primary_group(&self.store),
             };
             self.sync_dns(&self.catalog()?, &entry)?;
         }
@@ -168,6 +180,11 @@ impl Controller {
             old.kind == "Selector" || old.fixed.is_some(),
             "此策略组由核心自动选择"
         );
+        let connections = if old.now != name && self.opts.disconnect {
+            self.group_connections(key)?
+        } else {
+            Vec::new()
+        };
         self.call("PUT", &path(key), Some(&json!({"name":name})))?;
         ensure!(
             self.read_group(key)
@@ -175,8 +192,8 @@ impl Controller {
             "切换未生效"
         );
         self.sync_choice()?;
-        if old.now != name && self.opts.disconnect {
-            self.call("DELETE", "/connections", None)
+        for id in connections {
+            self.call("DELETE", &format!("/connections/{id}"), None)
                 .map_err(|_| anyhow!("节点已切换，断开旧连接失败"))?;
         }
         Ok(())
@@ -226,11 +243,6 @@ impl Controller {
             };
             Ok(json!({"delays":delays}))
         } else {
-            #[derive(Default, Deserialize)]
-            #[serde(default)]
-            struct Sample {
-                delay: i64,
-            }
             let delay = match self.get::<Sample>(&(path(name) + &suffix)) {
                 Ok(v) => v.delay,
                 Err(e) if e.to_string() == super::NO_DELAY => 0,
