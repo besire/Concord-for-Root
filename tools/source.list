@@ -84,6 +84,7 @@ docs/images/apps.png
 docs/images/dashboard.png
 docs/images/network.png
 docs/images/proxies.png
+module/action.sh
 module/bridge.sh
 module/customize.sh
 module/module.prop

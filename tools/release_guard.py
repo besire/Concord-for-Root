@@ -24,6 +24,7 @@ MODULE = {
     "geoip.metadb",
     "GeoSite.dat",
     "module.prop",
+    "action.sh",
     "customize.sh",
     "bridge.sh",
     "uninstall.sh",

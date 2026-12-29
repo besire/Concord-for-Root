@@ -3,7 +3,7 @@
 [ "$API" -ge 24 ] || abort "需要 Android 7.0 或更高版本"
 [ -n "$KSU" ] || abort "请通过 KernelSU 管理器安装"
 set_perm_recursive "$MODPATH" 0 0 0755 0644
-for f in bin/concord bin/ctl service.sh uninstall.sh bridge.sh; do
+for f in bin/concord bin/ctl service.sh uninstall.sh bridge.sh action.sh; do
   [ -s "$MODPATH/$f" ] || abort "缺少文件 $f"
   set_perm "$MODPATH/$f" 0 0 0755
 done

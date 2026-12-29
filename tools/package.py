@@ -80,6 +80,7 @@ for name in ("concord", "ctl"):
     files["bin/" + name] = path.read_bytes()
 for name in (
     "module.prop",
+    "action.sh",
     "service.sh",
     "customize.sh",
     "uninstall.sh",
