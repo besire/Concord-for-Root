@@ -15,7 +15,7 @@ mod tests;
 
 pub use access::{ACCESS_FILE, AccessPlan, Identity, Target, list_apps, parse_access, read_access};
 pub use filters::{Bypass, domain_name};
-pub use inspect::{Hits, counters, verify_policy};
+pub use inspect::{Hits, counters, inspect_traffic, verify_policy};
 pub use journal::{
     CAPTURE_FILE, Session, attach, boot_id, detach, detach_current, new_session, read_session,
 };

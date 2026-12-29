@@ -365,6 +365,7 @@ mod tests {
                 ("ip", ["-4", "route", "get", "192.0.2.1", ..]) => {
                     Ok("local 192.0.2.1 dev lo table 17892\n".into())
                 }
+                ("iptables", [.., "-L", _]) => panic!("route events must not sample counters"),
                 ("iptables", ["-w", "2", "-t", "mangle", "-S"]) => {
                     let mut out = chains.borrow().join("\n");
                     if !hooks.borrow().is_empty() {
@@ -382,6 +383,8 @@ mod tests {
         assert!(fresh.ready);
         assert_ne!(fresh.id, "deadbeef");
         assert!(!dir.store.exists(INTERRUPTED));
+        assert!(!check_routes(&dir.store, &mut None, &run)?);
+        assert_eq!(read_session(&dir.store)?.unwrap().id, fresh.id);
         Ok(())
     }
 }

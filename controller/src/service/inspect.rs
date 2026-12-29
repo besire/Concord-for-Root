@@ -101,7 +101,20 @@ impl Writer<'_> {
         if !changed && let Err(e) = self.verify(&session) {
             return Err(self.interrupt(e));
         }
-        let hits = network::counters(&session, self.run)?;
+        let hits = match network::inspect_traffic(&session, self.run)? {
+            Some(hits) => hits,
+            None => {
+                let rebuild = || -> Result<_> {
+                    network::detach(self.store, &mut session, self.run)?;
+                    network::preflight(&next, self.run)?;
+                    let mut fresh = network::new_session(next)?;
+                    self.attach(&mut fresh)?;
+                    Ok(fresh)
+                };
+                let fresh = rebuild().map_err(|e| self.interrupt(e))?;
+                network::counters(&fresh, self.run)?
+            }
+        };
         let _ = self.store.remove("route-event.json");
         Ok(hits)
     }
