@@ -54,7 +54,7 @@ flowchart TD
 |---|---|---|
 | 启用意图 | `enabled`、`paused`、`settings.json`、`access.json` | 手动启动完成接管与读回后发布启用标记。停止先撤销意图。暂停保留意图和核心。开机恢复、异常重试和应用过滤分别由 `resume`、`autoRestart`、`access.enabled` 控制。 |
 | 运行事实 | `control.sock`、子 PID、`/proc` 的套接字归属、认证后的核心响应、`capture.json` 与 `protection.json` | 监督存在、核心可用、接管就绪、阻断仍在生效可以是不同的状态。按需执行 `inspect` 才会深查内核与计数。 |
-| 恢复资格 | `recovering.json` 中的 ID 与到期时间、`recoveries.json` 中的尝试时间 | 单次租约 120 秒。五分钟内最多尝试三次，按已使用的次数等待 1、3、10 秒。成功和失败均在实际尝试前记账。异常或损坏的预算不能当成空记录。 |
+| 恢复资格 | `recovering.json` 中的系统启动标识、租约 ID 与到期时间、`recoveries.json` 中的尝试时间 | 单次租约 120 秒。五分钟内最多尝试三次，按已使用的次数等待 1、3、10 秒。成功和失败均在实际尝试前记账。异常或损坏的预算不能当成空记录。 |
 | 诊断 | `fault`、`interrupted`、`protection.fault`、`events.json` | 记录故障和最近操作的时间、动作与结果。面板不接收核心密钥、订阅链接或原始日志。 |
 
 - **命令锁**　`control.lock` 串行化普通命令、配置变更和重试申请。初次、从未创建网络状态的只读查询只产生此锁。读取真实活跃状态时另行核验写权。

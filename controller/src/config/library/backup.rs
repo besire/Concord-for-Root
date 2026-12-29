@@ -74,25 +74,38 @@ impl Controller {
         // authentication before entering loopback, leave loopback before enabling it.
         let settings = settings.get().as_bytes();
         let access = access.get().as_bytes();
-        if self.opts.private_proxy {
-            let old = json_bytes(&self.opts);
+        let old_settings = json_bytes(&self.opts);
+        let old_access = json_bytes(&network::read_access(&self.store)?);
+        let private = self.opts.private_proxy;
+        if private {
             self.change_preferences(settings)?;
             if let Err(e) = self.store_access(access) {
-                self.change_preferences(&old)?;
+                self.change_preferences(&old_settings)?;
                 return Err(e);
             }
         } else {
-            let old = json_bytes(&network::read_access(&self.store)?);
             self.store_access(access)?;
             if let Err(e) = self.change_preferences(settings) {
-                self.store_access(&old)?;
+                self.store_access(&old_access)?;
                 return Err(e);
             }
         }
-        if let Some((next, source)) = active {
-            library.activate(self, next, &source)?;
+        let result = if let Some((next, source)) = active {
+            library.activate(self, next, &source)
         } else if !library.items.is_empty() {
-            library.save(&self.store)?;
+            library.save(&self.store)
+        } else {
+            Ok(())
+        };
+        if let Err(e) = result {
+            if private {
+                self.store_access(&old_access)?;
+                self.change_preferences(&old_settings)?;
+            } else {
+                self.change_preferences(&old_settings)?;
+                self.store_access(&old_access)?;
+            }
+            return Err(e);
         }
         Ok(profiles.into_iter().map(|p| p.name).collect())
     }

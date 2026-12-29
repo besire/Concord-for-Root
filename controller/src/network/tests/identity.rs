@@ -280,4 +280,12 @@ fn duplicate_package_in_other_users() {
     let t = p.resolve(&run, 17892, 11053).unwrap();
     assert_eq!(ranges(&t.apps), ["10134", "1010134", "99910134"]);
     assert!(t.valid() && t.check(&run).is_ok());
+    let unavailable = |name: &str, args: &[&str]| {
+        if args == ["user", "list"] {
+            Err(RunError::timeout())
+        } else {
+            run(name, args)
+        }
+    };
+    assert!(p.resolve(&unavailable, 17892, 11053).is_err());
 }

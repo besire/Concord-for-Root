@@ -60,7 +60,6 @@ impl Controller {
                 break;
             }
             let _command = self.store.lock(CONTROL_LOCK)?;
-            let _ = self.store.remove(crate::cli::DOWNLOAD);
             if !self.try_once(lease, &clock, &mut start)? {
                 break;
             }
@@ -100,6 +99,7 @@ impl Controller {
                 return Ok(false);
             }
         }
+        let _ = self.store.remove(crate::cli::DOWNLOAD);
         let result = start(self);
         self.record_event("recover", result.is_ok());
         let writer = self.writer()?;
@@ -264,6 +264,7 @@ mod tests {
         ] {
             let (dir, mut ctl, lease) = installation()?;
             let s = &dir.store;
+            s.save(crate::cli::DOWNLOAD, b"manual")?;
             ctl.retry(
                 &lease,
                 now,
@@ -277,6 +278,7 @@ mod tests {
                 |_| panic!("ignored cancellation {key}"),
             )?;
             assert!(!s.exists(BUDGET) && !s.exists(LEASE));
+            assert_eq!(s.read(crate::cli::DOWNLOAD)?, b"manual");
         }
         Ok(())
     }

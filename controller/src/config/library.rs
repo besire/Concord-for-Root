@@ -452,7 +452,7 @@ pub(crate) fn saved_choices(store: &Store) -> Result<std::collections::BTreeMap<
     }
 }
 
-fn check_selections(store: &Store, next: &[u8]) -> Result<()> {
+fn check_selections(store: &Store, next: &[u8], skipped: &[String]) -> Result<()> {
     let picks = saved_choices(store)?;
     if picks.is_empty() {
         return Ok(());
@@ -465,7 +465,7 @@ fn check_selections(store: &Store, next: &[u8]) -> Result<()> {
         };
         ensure!(
             proposed.groups.iter().any(|g| g.name == group.name
-                && (g.dynamic || g.members.contains(pick))
+                && (g.members.contains(pick) || g.dynamic && !skipped.contains(pick))
                 && (g.kind == group.kind
                     || matches!(
                         g.kind.as_str(),
@@ -564,7 +564,7 @@ fn add(rt: &impl Runtime, req: Request, sample: bool, fetch: Fetch<'_>) -> Resul
         "配置过多，请先移除不用的配置"
     );
     if !item.link.is_empty() && !item.id.is_empty() && item.id == lib.active {
-        check_selections(store, &source)?;
+        check_selections(store, &source, &item.skipped)?;
     }
     item.record(rt, &source)?;
     if inactive {

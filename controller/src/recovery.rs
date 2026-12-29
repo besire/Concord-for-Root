@@ -28,6 +28,8 @@ const DAMAGED: &str = "自动重启记录异常，请先手动停止";
 #[derive(Default, Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Lease {
+    #[serde(rename = "Boot")]
+    pub(crate) boot: String,
     #[serde(rename = "ID")]
     id: String,
     #[serde(rename = "Until")]
@@ -37,14 +39,19 @@ pub struct Lease {
 impl Lease {
     pub fn new(now: i64) -> Result<Self> {
         Ok(Self {
+            boot: crate::network::boot_id()?,
             id: random_hex(16)?,
             until: now + 120,
         })
     }
     pub fn current(store: &Store, now: i64) -> Option<Self> {
         let bytes = store.read(LEASE).ok()?;
-        let found: Self = decode_checked(&bytes, &["ID", "Until"], |k, v| {
-            if k == "ID" { v.is_string() } else { v.is_i64() }
+        let found: Self = decode_checked(&bytes, &["Boot", "ID", "Until"], |k, v| {
+            if k == "Until" {
+                v.is_i64()
+            } else {
+                v.is_string()
+            }
         })
         .ok()?;
         (found.id.len() == 32 && now < found.until).then_some(found)

@@ -171,8 +171,19 @@ impl Controller {
     }
 
     pub fn boot(&self) -> Result<bool> {
-        if self.pid().is_none() {
+        if self.pid().is_some() {
+            return Ok(self.opts.resume && self.store.exists(ENABLED));
+        }
+        {
             let writer = self.writer()?;
+            // A delayed boot retry must not supersede this boot's guardian.
+            if self.opts.resume
+                && self.restart_wanted()
+                && let Some(lease) = Lease::current(&self.store, now())
+                && lease.boot == network::boot_id()?
+            {
+                return Ok(true);
+            }
             writer.cancel();
             let _ = self.store.remove(BUDGET);
             writer.cleanup(false)?;
@@ -214,6 +225,23 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(!path.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn boot_retry_leaves_ongoing_recovery_in_charge() -> Result<()> {
+        let dir = TestDir::new();
+        let s = &dir.store;
+        let mut ctl = Controller::new(s.clone(), s.path("bin/ctl"));
+        ctl.opts.auto_restart = true;
+        s.save(ENABLED, b"1\n")?;
+        let at = now();
+        let lease = Lease::new(at)?;
+        s.save_json(LEASE, &lease)?;
+        s.save_json(BUDGET, &[at])?;
+        assert!(ctl.boot()?);
+        assert!(lease.active(s, at));
+        assert_eq!(recent(s, at)?, [at]);
         Ok(())
     }
 
