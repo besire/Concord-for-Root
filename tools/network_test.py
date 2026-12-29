@@ -191,7 +191,7 @@ esac
 
 def serve():
     # Only the private veth peers exist in this namespace.
-    for n in (21, 22):
+    for n in (21, 22, 23):
         name = f"peer{n}"
         execute("ip", "addr", "add", f"198.18.{n}.2/24", "dev", name)
         execute("ip", "link", "set", name, "up")
@@ -222,10 +222,12 @@ def serve():
         ("198.18.0.2", 32001),
         ("198.18.21.2", 32001),
         ("198.18.22.2", 32001),
+        ("198.18.23.2", 32001),
         ("192.168.20.2", 32001),
         ("198.18.0.2", 53),
         ("198.18.21.2", 53),
         ("198.18.22.2", 53),
+        ("198.18.23.2", 53),
         ("198.18.0.2", 443),
         ("198.18.0.2", 500),
         ("198.18.0.2", 4500),
@@ -335,7 +337,7 @@ def start_peer():
     for ip in ["2001:db8:20::1/64", "fd00:20::1/64"]:
         execute("ip", "-6", "addr", "add", ip, "dev", "app0", "nodad")
     execute("ip", "link", "set", "app0", "up")
-    for n, name in [(21, "wlan0"), (22, "rmnet_data0")]:
+    for n, name in [(21, "wlan0"), (22, "rmnet_data0"), (23, "tun0")]:
         v = f"peer{n}"
         execute("ip", "link", "add", name, "type", "veth", "peer", "name", v)
         execute("ip", "link", "set", v, "netns", str(child.pid))
@@ -1080,6 +1082,8 @@ def test(d):
                 after,
             )
             print("PASS counters, repeated enable, LAN and root bypass")
+            request(selected, False, False, "198.18.23.2")
+            print("PASS tun0 keeps VPN data and DNS on the selected interface")
             for first, second, port in [
                 (selected, other, 24753),
                 (other, selected, 24754),

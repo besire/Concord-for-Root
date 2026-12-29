@@ -390,10 +390,10 @@ def journals(ctl):
     # means the old per-rule journal. A stale boot is safe to retire without
     # any system commands, but only after validating the complete record.
     for dns, ipv6, legacy, batch in [
-        (False, False, 26, 6),
-        (True, False, 62, 15),
-        (False, True, 49, 12),
-        (True, True, 67, 16),
+        (False, False, 27, 6),
+        (True, False, 66, 15),
+        (False, True, 51, 12),
+        (True, True, 71, 16),
     ]:
         target = {"apps": apps}
         if dns:
