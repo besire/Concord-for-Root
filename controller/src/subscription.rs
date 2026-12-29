@@ -106,7 +106,12 @@ fn hostname(url: &Url) -> Result<&str> {
         .trim_matches(['[', ']']))
 }
 
-pub fn get(socket: Socket, url: &Url, agent: &str, tls: Arc<ClientConfig>) -> Result<Response> {
+pub fn get(
+    socket: Socket,
+    url: &Url,
+    agent: &str,
+    tls: Arc<ClientConfig>,
+) -> Result<Response<'static>> {
     let server_name = ServerName::try_from(hostname(url)?.to_owned())?;
     let connection = ClientConnection::new(tls, server_name)?;
     let host = &url[Position::BeforeHost..Position::AfterPort];
@@ -116,7 +121,7 @@ pub fn get(socket: Socket, url: &Url, agent: &str, tls: Arc<ClientConfig>) -> Re
         "GET",
         host,
         path,
-        &[("User-Agent", agent)],
+        &[("Connection", "close"), ("User-Agent", agent)],
         &[],
     )
 }

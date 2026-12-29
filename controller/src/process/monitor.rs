@@ -580,7 +580,7 @@ impl Controller {
                     } else {
                         Vec::new()
                     };
-                    let mut closed = 0;
+                    let mut stale = Vec::new();
                     if ok
                         && ip_changed
                         && ctl.store.exists(network::CAPTURE_FILE)
@@ -594,15 +594,13 @@ impl Controller {
                                     && !before.iter().any(|ip| ip == src)
                                     && let Some(id) =
                                         flow["id"].as_str().and_then(|id| id.parse::<u64>().ok())
-                                    && ctl
-                                        .call("DELETE", &format!("/connections/{id}"), None)
-                                        .is_ok()
                                 {
-                                    closed += 1;
+                                    stale.push(id);
                                 }
                             }
                         }
                     }
+                    let closed = ctl.close_connections(&stale);
                     let _ = ctl.store.save_json(
                         "route-event.json",
                         &serde_json::json!({

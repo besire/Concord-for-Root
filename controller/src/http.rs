@@ -1,6 +1,6 @@
-//! Single-request HTTP/1.1 transport. No proxy discovery, cookies, credential
-//! forwarding, connection reuse, or implicit redirects. The caller chooses the
-//! byte limit and owns one absolute deadline including streaming reads.
+//! HTTP/1.1 transport. No proxy discovery, cookies, credential forwarding
+//! or implicit redirects. The caller chooses the byte limit and owns one
+//! absolute deadline including streaming reads.
 use anyhow::{Result, ensure};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
@@ -70,11 +70,11 @@ impl Write for Socket {
     }
 }
 
-pub struct Response {
+pub struct Response<'a> {
     pub status: u16,
     pub location: Option<String>,
     pub quota: String,
-    pub body: Box<dyn Read>,
+    pub body: Box<dyn Read + 'a>,
 }
 
 const HEADER_LIMIT: u64 = 1024 * 1024;
@@ -148,7 +148,7 @@ impl<R: Read> Read for Body<R> {
     }
 }
 
-fn response<R: Read + 'static>(stream: R) -> Result<Response> {
+fn response<'a>(stream: impl Read + 'a) -> Result<Response<'a>> {
     let mut raw = BufReader::new(stream);
     let mut budget = HEADER_LIMIT;
     loop {
@@ -220,7 +220,7 @@ fn response<R: Read + 'static>(stream: R) -> Result<Response> {
             Framing::Closed
         };
         let body = Body { raw, framing };
-        let body: Box<dyn Read> = if gzip == Some(true) {
+        let body: Box<dyn Read + 'a> = if gzip == Some(true) {
             Box::new(flate2::read::MultiGzDecoder::new(body))
         } else {
             Box::new(body)
@@ -234,14 +234,14 @@ fn response<R: Read + 'static>(stream: R) -> Result<Response> {
     }
 }
 
-pub fn exchange(
-    mut io: impl Read + Write + 'static,
+pub fn exchange<'a>(
+    mut io: impl Read + Write + 'a,
     method: &str,
     host: &str,
     path: &str,
     extra: &[(&str, &str)],
     data: &[u8],
-) -> Result<Response> {
+) -> Result<Response<'a>> {
     let valid = |s: &str| !s.bytes().any(|b| b < 32 && b != b'\t' || b == 127);
     ensure!(
         valid(host) && valid(path) && path.starts_with('/'),
@@ -250,7 +250,7 @@ pub fn exchange(
     let mut request = Vec::new();
     write!(
         request,
-        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nAccept-Encoding: gzip\r\n"
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nAccept-Encoding: gzip\r\n"
     )?;
     for (name, value) in extra {
         ensure!(valid(value), "invalid header");

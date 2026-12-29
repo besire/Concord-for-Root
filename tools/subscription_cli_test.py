@@ -26,7 +26,7 @@ CERT_FAILED = "订阅证书验证失败，请检查系统时间，时间正确�
 QUOTA = "upload=12; Download=34; total=567; expire=1999888777; upload=-5; total=9007199254740992"
 
 
-def certificates(directory):
+def certificates(directory, names="IP:127.0.0.1"):
     # Generated in the fixture, never installed in the OS or shared with the
     # browser. The child process must reject this leaf until given its CA.
     def openssl(*args):
@@ -38,51 +38,38 @@ def certificates(directory):
             timeout=10,
         )
 
-    options = ["-new", "-newkey", "rsa:2048", "-nodes"]
-    openssl(
-        "req",
-        *options,
-        "-x509",
-        "-days",
-        "1",
-        "-subj",
-        "/CN=Test root",
-        "-keyout",
-        "ca.key",
-        "-out",
-        "ca.pem",
+    # WSL can move the clock back between issuing a certificate and using it.
+    start = time.strftime("%y%m%d%H%M%SZ", time.gmtime(time.time() - 60))
+    (directory / "index.txt").touch()
+    (directory / "ca.cnf").write_text(
+        f"""[ca]
+default_ca = test
+[test]
+database = index.txt
+serial = serial
+private_key = ca.key
+certificate = ca.pem
+new_certs_dir = .
+default_md = sha256
+default_startdate = {start}
+default_days = 1
+policy = subject
+[subject]
+commonName = supplied
+[root]
+basicConstraints = critical,CA:TRUE
+[server]
+subjectAltName = {names}
+basicConstraints = CA:FALSE
+extendedKeyUsage = serverAuth
+"""
     )
-    openssl(
-        "req",
-        *options,
-        "-subj",
-        "/CN=localhost",
-        "-keyout",
-        "leaf.key",
-        "-out",
-        "leaf.csr",
-    )
-    (directory / "extensions").write_text(
-        "subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n"
-    )
-    openssl(
-        "x509",
-        "-req",
-        "-in",
-        "leaf.csr",
-        "-days",
-        "1",
-        "-CA",
-        "ca.pem",
-        "-CAkey",
-        "ca.key",
-        "-set_serial",
-        "1",
-        "-extfile",
-        "extensions",
-        "-out",
-        "leaf.pem",
-    )
+    request = ["req", "-new", "-newkey", "rsa:2048", "-nodes"]
+    sign = ["ca", "-config", "ca.cnf", "-batch", "-rand_serial", "-notext"]
+    openssl(*request, "-subj", "/CN=Test root", "-keyout", "ca.key", "-out", "ca.csr")
+    openssl(*sign, "-selfsign", "-extensions", "root", "-in", "ca.csr", "-out", "ca.pem")
+    openssl(*request, "-subj", "/CN=localhost", "-keyout", "leaf.key", "-out", "leaf.csr")
+    openssl(*sign, "-extensions", "server", "-in", "leaf.csr", "-out", "leaf.pem")
 
 
 class Subscription(BaseHTTPRequestHandler):

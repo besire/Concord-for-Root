@@ -27,6 +27,8 @@ class Control(BaseRequestHandler):
 
 
 class API(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
     def log_message(self, *args):
         pass
 
@@ -36,6 +38,8 @@ class API(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         path = self.path.split("?", 1)[0]
         server.calls.append((self.command, self.path, authorized))
+        if self.command == "DELETE":
+            server.deletes.append((self.client_address, len(server.commands)))
         code, result = server.routes.get((self.command, path), (404, {}))
         if callable(result):
             code, result = result(json.loads(body) if body else None)
@@ -73,6 +77,7 @@ def simulated(ctl):
     ):
         api.secret = (ctl.home / "secret").read_text()
         control.commands, api.calls, api.routes = [], [], {}
+        api.commands, api.deletes = control.commands, []
         try:
             with serve(control), serve(api):
                 yield api
@@ -281,12 +286,13 @@ def edits(ctl, api):
         return 204, b""
 
     api.routes["PUT", "/proxies/PROXY"] = (0, select)
-    flows = [{"id": str(i), "chains": ["DIRECT"]} for i in range(203)]
+    flows = [{"id": str(i), "chains": ["A", "PROXY"]} for i in range(203)]
+    flows[0]["chains"] = ["DIRECT"]
     flows[1]["chains"] = ["A", "PROXY-OTHER"]
-    flows[2]["chains"] = ["A", "PROXY", "GLOBAL"]
-    flows[202]["chains"] = ["A", "PROXY"]
+    flows[2]["chains"].append("GLOBAL")
     api.routes["GET", "/connections"] = (200, {"connections": flows})
-    api.routes["DELETE", "/connections/2"] = (204, b"")
+    for i in range(2, 202):
+        api.routes["DELETE", f"/connections/{i}"] = (204, b"")
     api.routes["DELETE", "/connections/202"] = (500, {})
     req = {"group": "PROXY", "name": "B"}
     ctl("choose", req, error="节点已切换，断开旧连接失败")
@@ -295,8 +301,10 @@ def edits(ctl, api):
     ctl("preferences", {"disconnect": False})
     assert ctl("choose", dict(req, name="A"))["outbound"] == "A"
     assert [path for op, path, _ in api.calls if op == "DELETE"] == [
-        "/connections/2", "/connections/202"
+        f"/connections/{i}" for i in range(2, 203)
     ]
+    assert len(set(api.deletes)) == 1  # Same TCP peer and no intervening PID checks.
+    print("PASS 201 group-scoped deletes share one verified socket, final 500 reported")
 
     active = ctl.home / "active.yaml"
     original = file_snapshot(active)
