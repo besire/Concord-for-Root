@@ -76,11 +76,11 @@ impl Runtime for Fixture {
         assert_eq!(agent, client);
         Ok((data.into_bytes(), read_quota(&header)))
     }
-    fn validate(&self, name: &str) -> Result<()> {
+    fn validate(&self, name: &str) -> Result<Vec<String>> {
         self.checked.borrow_mut().push(name.into());
         ensure!(!self.reject.get(), "拒绝候选");
         read_layout(&self.store().read(name)?)?;
-        Ok(())
+        Ok(Vec::new())
     }
     fn replace_checked(&self, new: &[u8], old: &[u8]) -> Result<()> {
         assert_eq!(
@@ -561,7 +561,8 @@ fn provider_and_chain_imports() -> Result<()> {
     let overlay = ctl.overlay(&active, &target)?;
     assert_eq!(decode(&overlay)?["proxy-groups"][3]["proxies"][0], "Main");
     store.save("startup.yaml", &overlay)?;
-    ctl.validate("startup.yaml")
+    ctl.validate("startup.yaml")?;
+    Ok(())
 }
 
 #[test]
@@ -576,5 +577,50 @@ fn update_from_static_to_provider_group() -> Result<()> {
     runtime.save_json("selected.bin", &json!({"Main":"Exit"}))?;
     fixture.run("sync", json!({"id":fixture.public()["active"]}))?;
     assert_eq!(fixture.public()["profiles"][0]["nodes"], 0);
+    Ok(())
+}
+
+#[test]
+fn quarantine_import_keeps_only_available_members() -> Result<()> {
+    let dir = TestDir::new();
+    let store = &dir.store;
+    let mut ctl = crate::Controller::new(store.clone(), store.path("ctl"));
+    ctl.core = std::fs::canonicalize(
+        std::env::var_os("CFR_TEST_CORE").unwrap_or_else(|| "../work/concord".into()),
+    )?;
+    let out = ctl.run(
+        "import",
+        include_bytes!("fixtures/quarantine.yaml").as_slice(),
+    )?;
+    assert_eq!(out["profiles"][0]["nodes"], 1);
+    assert_eq!(
+        out["profiles"][0]["skipped"],
+        json!(["ET", "TS", "Chained", "Bad"])
+    );
+    let view = ctl.groups()?;
+    assert_eq!(view["groups"]["Main"]["all"], json!(["Good"]));
+    assert_eq!(
+        view["groups"]["GLOBAL"]["all"],
+        json!(["Main", "Good", "DIRECT"])
+    );
+    let live = String::from_utf8(store.read("active.yaml")?)?;
+    assert!(!live.contains("password") && !live.contains("Bad") && !live.contains("easytier"));
+    assert!(live.contains("192.0.2.0/24,REJECT,no-resolve"));
+    assert!(live.contains("AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"));
+    for bad in [
+        "type: nosuch",
+        "type: tailscale",
+        "type: http, server: x, port: 65536",
+    ] {
+        assert!(
+            command(
+                &ctl,
+                "import",
+                format!("proxies: [{{name: A, {bad}}}]").as_bytes()
+            )
+            .is_err()
+        );
+        assert_eq!(store.read("active.yaml")?, live.as_bytes());
+    }
     Ok(())
 }

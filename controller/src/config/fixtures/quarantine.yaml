@@ -1,0 +1,12 @@
+proxies:
+  - {name: Good, type: socks5, server: 192.0.2.1, port: 1080}
+  - {name: Bad, type: nosuch, password: hidden}
+  - {name: Chained, type: socks5, server: 192.0.2.2, port: 1081, dialer-proxy: ET}
+  - {name: ET, type: EasyTier}
+  - {name: TS, type: tailscale}
+proxy-groups:
+  - {name: Main, type: select, proxies: [ET, Chained, Bad, TS, Good], default-selected: Bad}
+rules:
+  - IP-CIDR,192.0.2.0/24,TS,no-resolve
+  - AND,((NETWORK,UDP),(DST-PORT,443)),Bad
+  - MATCH,Main

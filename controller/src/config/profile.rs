@@ -675,117 +675,88 @@ fn take_rows(doc: &mut Value, key: &str) -> Result<Vec<Value>> {
     }
 }
 
-fn supported_proxy_type(kind: &str) -> bool {
-    matches!(
-        kind,
-        "ss" | "trojan"
-            | "vmess"
-            | "vless"
-            | "socks5"
-            | "http"
-            | "hysteria2"
-            | "tuic"
-            | "anytls"
-            | "mieru"
-            | "hysteria"
-            | "ssr"
-            | "snell"
-            | "naive"
-            | "shadowquic"
-            | "gost-relay"
-            | "ssh"
-    )
-}
-
-fn safe_protocol_label(kind: &str) -> Option<&str> {
-    (!kind.is_empty()
-        && kind.len() <= 32
-        && kind
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')))
-    .then_some(kind)
-}
-
-fn valid_port_number(value: &Value) -> bool {
-    value.as_i64().is_some_and(|p| (1..=65535).contains(&p))
-        || value
-            .as_str()
-            .is_some_and(|s| parse_port_str(s.trim()).is_some())
-}
-
-fn parse_port_str(part: &str) -> Option<u16> {
-    if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    part.parse::<u16>().ok().filter(|&p| p >= 1)
-}
-
-fn valid_port_range(text: &str) -> bool {
-    let Some((begin, end)) = text.split_once('-') else {
-        return false;
-    };
-    matches!(
-        (parse_port_str(begin), parse_port_str(end)),
-        (Some(a), Some(b)) if a <= b
-    )
-}
-
-fn valid_ports_spec(value: &Value) -> bool {
-    if valid_port_number(value) {
-        return true;
-    }
-    let Some(text) = value.as_str() else {
-        return false;
-    };
-    let mut count = 0usize;
-    for part in text
-        .split([',', '/'])
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-    {
-        let ok = match part.split_once('-') {
-            Some((a, b)) => {
-                matches!(
-                    (parse_port_str(a.trim()), parse_port_str(b.trim())),
-                    (Some(_), Some(_))
-                )
+pub(super) fn remove_nodes(doc: &mut Value, skipped: &mut Vec<String>) -> Result<()> {
+    let mut removed: HashSet<_> = skipped.iter().cloned().collect();
+    let nodes = doc["proxies"].as_array_mut().unwrap();
+    // A chain through an unbundled node cannot be handed to the core or dial directly.
+    loop {
+        let before = removed.len();
+        nodes.retain(|node| {
+            let name = node["name"].as_str().unwrap();
+            if removed.contains(name) {
+                return false;
             }
-            None => parse_port_str(part).is_some(),
-        };
-        if !ok {
-            return false;
+            if node["dialer-proxy"]
+                .as_str()
+                .is_some_and(|n| removed.contains(n))
+            {
+                removed.insert(name.to_owned());
+                skipped.push(name.to_owned());
+                return false;
+            }
+            true
+        });
+        if removed.len() == before {
+            break;
         }
-        count += 1;
     }
-    count > 0
-}
-
-fn valid_node_port(kind: &str, node: &Value) -> bool {
-    let port = &node["port"];
-    match kind {
-        "mieru" => {
-            let range = &node["port-range"];
-            let has_range = !range.is_null() && range.as_str() != Some("");
-            let has_port = !port.is_null() && port.as_i64() != Some(0);
-            match (has_port, has_range) {
-                (true, false) => valid_port_number(port),
-                (false, true) => range.as_str().is_some_and(valid_port_range),
-                _ => false,
+    let dropped = |name: &Value| name.as_str().is_some_and(|n| removed.contains(n));
+    ensure!(
+        !nodes.is_empty() || doc["proxy-providers"].is_object(),
+        "没有可用的代理节点"
+    );
+    for group in doc["proxy-groups"].as_array_mut().unwrap() {
+        let dynamic = uses_providers(group);
+        let members = group["proxies"].as_array_mut().unwrap();
+        members.retain(|n| !dropped(n));
+        if members.is_empty() && !dynamic {
+            members.push(json!("REJECT"));
+        }
+        if dropped(&group["default-selected"]) {
+            group.as_object_mut().unwrap().remove("default-selected");
+        }
+    }
+    // Preserve the core's refusal for direct references to quarantined nodes.
+    // Work backwards from the target, leaving the expression and flags untouched.
+    let reject = |lines: &mut Value| {
+        for line in lines.as_array_mut().into_iter().flatten() {
+            let Some(text) = line.as_str() else { continue };
+            if text
+                .split_once(',')
+                .is_some_and(|(kind, _)| kind.trim().eq_ignore_ascii_case("SUB-RULE"))
+            {
+                continue;
+            }
+            let mut body = text;
+            while let Some((head, tail)) = body.rsplit_once(',') {
+                if removed.contains(tail.trim()) {
+                    *line = json!(format!("{head},REJECT{}", &text[body.len()..]));
+                    break;
+                }
+                if !matches!(tail.trim(), "no-resolve" | "src" | "extended-matching") {
+                    break;
+                }
+                body = head;
             }
         }
-        "hysteria" | "hysteria2" => {
-            let ports = &node["ports"];
-            let has_ports = !ports.is_null() && ports.as_str() != Some("");
-            let has_port = !port.is_null() && port.as_i64() != Some(0);
-            (has_port || has_ports)
-                && (!has_port || valid_port_number(port))
-                && (!has_ports || valid_ports_spec(ports))
-        }
-        _ => valid_port_number(port),
+    };
+    reject(&mut doc["rules"]);
+    if let Some(sections) = doc.get_mut("sub-rules").and_then(Value::as_object_mut) {
+        sections.values_mut().for_each(reject);
     }
+    Ok(())
 }
 
 pub fn profile(store: &Store, data: &[u8], sample: bool) -> Result<Vec<u8>> {
+    import_profile(store, data, sample, &mut Vec::new())
+}
+
+pub(super) fn import_profile(
+    store: &Store,
+    data: &[u8],
+    sample: bool,
+    skipped: &mut Vec<String>,
+) -> Result<Vec<u8>> {
     let mut source = if sample {
         Document::default()
     } else {
@@ -821,11 +792,8 @@ pub fn profile(store: &Store, data: &[u8], sample: bool) -> Result<Vec<u8>> {
         let name = raw_name.trim().to_owned();
         let raw_kind = node["type"].as_str().unwrap_or_default().to_owned();
         let kind = raw_kind.to_ascii_lowercase();
-        if !supported_proxy_type(&kind) {
-            match safe_protocol_label(&raw_kind) {
-                Some(label) => bail!("第 {i} 个节点的协议暂不支持（{label}）"),
-                None => bail!("第 {i} 个节点的协议暂不支持"),
-            }
+        if matches!(kind.as_str(), "easytier" | "tailscale") {
+            skipped.push(name.clone());
         }
         if kind != raw_kind {
             node["type"] = Value::String(kind.clone());
@@ -838,13 +806,6 @@ pub fn profile(store: &Store, data: &[u8], sample: bool) -> Result<Vec<u8>> {
             node["name"] = Value::String(name.clone());
             renames.insert(raw_name, name.clone());
         }
-        ensure!(
-            node["server"]
-                .as_str()
-                .is_some_and(|s| !s.trim().is_empty()),
-            "第 {i} 个节点服务器地址无效"
-        );
-        ensure!(valid_node_port(&kind, node), "第 {i} 个节点端口无效");
         ensure!(
             source.safe_node(i - 1) && safe_fields(node),
             "第 {i} 个节点包含不支持的文件或路由选项"
@@ -886,6 +847,9 @@ pub fn profile(store: &Store, data: &[u8], sample: bool) -> Result<Vec<u8>> {
     if !rule_providers.is_empty() {
         source.data["rule-providers"] = Value::Object(rule_providers);
     }
+    if !skipped.is_empty() {
+        remove_nodes(&mut source.data, skipped)?;
+    }
     source.encode()
 }
 
@@ -919,7 +883,6 @@ mod tests {
             "proxy-providers: {p: {type: http, url: 'http://example.test/p'}}",
             "proxy-providers: {p: {type: http, url: 'https://example.test/p', override: {routing-mark: 1}}}",
             "proxies: [{name: DIRECT, type: ss, server: x, port: 2}]",
-            "proxies: [{name: p, type: ss, server: x, port: 65536}]",
             "proxies: [{name: x, type: http, server: y, port: 80, opts: {private-key: /tmp/key}}]",
             "proxies: [{name: x, type: http, server: y, port: 80}]\n---\n{}",
         ] {
@@ -1050,25 +1013,6 @@ rules:
         assert!(text.contains("port-range: 10000-20000"));
         assert!(text.contains("type: ssr") && text.contains("type: snell"));
 
-        for bad in [
-            "proxies: [{name: A, type: mieru, server: x, port: 2012, port-range: '10000-20000'}]",
-            "proxies: [{name: A, type: mieru, server: x, port-range: '20000-10000'}]",
-            "proxies: [{name: A, type: mieru, server: x, port-range: '0-10'}]",
-            "proxies: [{name: A, type: mieru, server: x}]",
-            "proxies: [{name: A, type: hysteria2, server: x, ports: 'bad'}]",
-            "proxies: [{name: A, type: ss, server: x, port-range: '10000-20000'}]",
-        ] {
-            let err = profile(&dir.store, bad.as_bytes(), false).unwrap_err();
-            assert!(err.to_string().contains("端口无效"), "{bad} => {err}");
-        }
-
-        let err = profile(
-            &dir.store,
-            b"proxies: [{name: Et, type: easytier, server: x, port: 11010}]",
-            false,
-        )
-        .unwrap_err();
-        assert_eq!(err.to_string(), "第 1 个节点的协议暂不支持（easytier）");
         Ok(())
     }
 

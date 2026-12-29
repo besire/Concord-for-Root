@@ -1038,7 +1038,7 @@ const manager = (() => {
   function appendOriginal(r) {
     const parts = r.line.split(",").map((x) => x.trim());
     const kind = parts.shift();
-    while (parts.length > 2 && /^(no-resolve|src)$/i.test(parts.at(-1)))
+    while (parts.length > 2 && /^(no-resolve|src|extended-matching)$/i.test(parts.at(-1)))
       parts.pop();
     const target = parts.length > 1 ? parts.pop() : "";
     const match = parts.join(",");

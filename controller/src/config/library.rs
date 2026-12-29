@@ -10,12 +10,12 @@ use anyhow::{Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::decode;
 use super::legacy::adopt_legacy;
 use super::metadata::{DataPlan, check_meta};
-use super::profile::document_layout;
+use super::profile::{document_layout, import_profile, remove_nodes};
 use super::rules::{Override, PriorityRule, Query, effective};
 use super::yaml::document;
-use super::{decode, profile};
 use crate::MAX_INPUT;
 use crate::settings::Preferences;
 use crate::store::{Store, decode as from_json, json_bytes, random_hex, sha256};
@@ -33,7 +33,7 @@ pub trait Runtime {
     fn store(&self) -> &Store;
     fn preferences(&self) -> &Preferences;
     fn fetch_as(&self, link: &str, agent: &str) -> Result<(Vec<u8>, Option<DataPlan>)>;
-    fn validate(&self, path: &str) -> Result<()>;
+    fn validate(&self, path: &str) -> Result<Vec<String>>;
     fn replace_checked(&self, new: &[u8], old: &[u8]) -> Result<()>;
 
     fn updated_at(&self) -> i64 {
@@ -103,6 +103,8 @@ pub(super) struct Item {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     no_visible: bool,
     nodes: i64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    skipped: Vec<String>,
     hash: String,
     updated: i64,
     pub(super) sample: bool,
@@ -159,7 +161,7 @@ impl Item {
         rt.store().save(&self.path(), data)
     }
 
-    fn preview(&self, rt: &impl Runtime, data: &[u8]) -> Result<()> {
+    fn preview(&self, rt: &impl Runtime, data: &[u8]) -> Result<Vec<String>> {
         let draft = effective(data, self.custom())?;
         let bytes = with_mode(rt.store(), rt.preferences(), &draft, "rule")?;
         rt.store().save(PREVIEW, &bytes)?;
@@ -175,6 +177,9 @@ impl Item {
             "sample": self.sample, "agent": self.agent, "quota": self.quota,
             "overrides": self.custom().len()
         });
+        if !self.skipped.is_empty() {
+            info["skipped"] = json!(self.skipped);
+        }
         if self.via_current {
             info["viaCurrent"] = true.into();
         }
@@ -216,6 +221,7 @@ impl Library {
             "Default",
             "NoVisible",
             "Nodes",
+            "Skipped",
             "Hash",
             "Updated",
             "Sample",
@@ -496,7 +502,19 @@ fn add(rt: &impl Runtime, req: Request, sample: bool, fetch: Fetch<'_>) -> Resul
     if sample {
         item.name = "直连测试".into();
     }
-    let source = profile(store, &bytes, sample)?;
+    item.skipped.clear();
+    let mut source = import_profile(store, &bytes, sample, &mut item.skipped)?;
+    let inactive = !req.id.is_empty() && lib.active != req.id;
+    if !sample {
+        let mut skipped = item.preview(rt, &source)?;
+        if !skipped.is_empty() {
+            source = super::rewrite(&source, |doc| remove_nodes(doc, &mut skipped))?;
+            item.skipped.extend(skipped);
+            if inactive {
+                item.preview(rt, &source)?;
+            }
+        }
+    }
     let hash = sha256(&source);
     // Re-importing the same local content or subscription reuses both ID
     // and overrides, even when the library is already at capacity.
@@ -520,9 +538,7 @@ fn add(rt: &impl Runtime, req: Request, sample: bool, fetch: Fetch<'_>) -> Resul
         check_selections(store, &source)?;
     }
     item.record(rt, &source)?;
-    if !req.id.is_empty() && lib.active != req.id {
-        item.preview(rt, &source)
-            .inspect_err(|_| lib.prune(store))?;
+    if inactive {
         let slot = lib
             .items
             .iter_mut()
