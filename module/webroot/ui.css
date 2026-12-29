@@ -1440,6 +1440,7 @@ textarea {
 #service .desc small,
 #tools .desc small,
 .priorityRule .desc b,
+.profile .desc small.selectionChange,
 .profile .desc small.quota {
   white-space: normal;
   overflow-wrap: anywhere;

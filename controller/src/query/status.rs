@@ -47,7 +47,8 @@ impl Controller {
             out["routeEvent"] = event;
         }
         let primary = config::primary_group(store);
-        if let Ok(catalog) = self.catalog()
+        let catalog = self.catalog().ok();
+        if let Some(catalog) = &catalog
             && let Some(group) = catalog.proxies.get(&primary)
             && !group.members().is_empty()
         {
@@ -89,6 +90,25 @@ impl Controller {
             }
         }
         config::describe_profiles(store, &mut out);
+        if let Some(changes) = out
+            .get_mut("selectionChanges")
+            .and_then(Value::as_array_mut)
+        {
+            let planned = if supervised { None } else { self.groups().ok() };
+            for change in changes {
+                let key = change["group"].as_str().unwrap();
+                change["now"] = if let Some(view) = &planned {
+                    view["groups"][key]["now"].clone()
+                } else {
+                    json!(
+                        catalog
+                            .as_ref()
+                            .and_then(|c| c.proxies.get(key))
+                            .map(|g| &g.now)
+                    )
+                };
+            }
+        }
         match network::read_access(store) {
             Ok(mut plan) => {
                 if !plan.wifi_pause.is_empty() {

@@ -15,7 +15,6 @@ from smoke import nodes
 from subscription_cli_test import DOWNLOAD, Subscription, endpoint, trust
 
 STALE = "状态已变化，本次更新已取消"
-LOST_PICK = "已选节点或策略组不可用，已保留原配置。请切换节点或切到其他配置后再更新"
 
 
 @contextmanager
@@ -108,12 +107,21 @@ def check(ctl, server, url):
         saved = snapshot(ctl)
     assert snapshot(ctl) == saved and ctl("status")["outbound"] == "B"
     server.profile = nodes.replace("name: B", "name: E").encode()
-    ctl("sync", req, error=LOST_PICK)
-    assert snapshot(ctl) == saved and ctl("status")["outbound"] == "B"
+    result = ctl("sync", req)
+    assert result["outbound"] == "A"
+    assert result["selectionChanges"] == [{"group": "PROXY", "previous": "B", "now": "A"}]
     ctl("stop")
-    ctl("sync", req, error=LOST_PICK)
-    assert snapshot(ctl) == saved
-    print("PASS a removed manual selection keeps the last version even while stopped")
+    ctl("rollback")
+    ctl("choose", {"group": "PROXY", "name": "B", "revision": ctl("groups")["revision"]})
+    stopped = ctl("sync", req)
+    assert stopped["planned"] == {"name": "A"}
+    assert stopped["selectionChanges"] == result["selectionChanges"]
+    assert ctl("groups")["groups"]["PROXY"]["now"] == "A"
+    assert ctl("start")["outbound"] == "A"
+    ctl("stop")
+    ctl("rollback")
+    saved = snapshot(ctl)
+    print("PASS removed selection falls back live, while stopped and on the next start")
 
     with stalled(ctl, server, "sync", req):
         revision = ctl("groups")["revision"]

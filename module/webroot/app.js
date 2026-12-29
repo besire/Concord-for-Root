@@ -1200,6 +1200,11 @@ $("sort").onclick = () =>
 $("proxySetup").onclick = () => (groupError ? refresh() : navigate("config"));
 $("nodeSearch").oninput = paintGroups;
 
+function selectionNote({ group, previous, now }) {
+  if (now == null) return group + " 组已移除，原选 " + previous;
+  return group + " 中的 " + previous + " 已不在，" +
+    (now ? "现用 " + displayName(now) : "由核心自动选择");
+}
 const activeProfile = () => state.profiles?.find((p) => p.id === state.active);
 function paintConfig() {
   const list = $("profiles");
@@ -1244,6 +1249,9 @@ function paintConfig() {
     if (p.updateHours) detail.append(make("small", "", "每 " + p.updateHours + " 小时更新"));
     if (p.skipped?.length)
       detail.append(make("small", "", "已跳过 " + p.skipped.join("、")));
+    if (active)
+      for (const change of state.selectionChanges || [])
+        detail.append(make("small", "selectionChange", selectionNote(change)));
     if (p.quota) detail.append(make("small", "quota", manager.quota(p)));
     b.append(mark, detail);
     press(b, active);
@@ -2059,6 +2067,8 @@ async function downloadProfile(action, data, id) {
         : changed?.nodes;
     message = changed ? "已更新 · " + count + " 个节点" : "订阅已更新";
   } else message = action === "add" ? "已添加并使用配置" : "配置已更新";
+  if (changed?.id === next.active && next.selectionChanges)
+    message += "，" + next.selectionChanges.map(selectionNote).join("；");
   if (changed?.skipped?.length) message += "，已跳过 " + changed.skipped.join("、");
   if (action === "add" || id === next.active) {
     latencies.clear();
