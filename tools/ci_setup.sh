@@ -30,7 +30,7 @@ fi
 sudo apt-get update -qq
 sudo apt-get install -y --no-install-recommends "clang-$clang" "libclang1-$clang" \
   build-essential binutils cmake ninja-build pkg-config perl git iproute2 util-linux \
-  python3-venv openssl
+  python3-venv openssl busybox-static proot
 rustup toolchain install "$rust" --profile minimal --component rustfmt,clippy --target "$target"
 sdk=${ANDROID_HOME:?Android SDK required}
 if [[ ! -f "$sdk/ndk/$ndk/source.properties" ]]; then

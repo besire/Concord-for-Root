@@ -1,6 +1,7 @@
 """Exercise module shell scripts with BusyBox and an isolated /data mapping."""
 
 import base64
+import os
 from pathlib import Path
 import shutil
 import json
@@ -14,7 +15,12 @@ with tempfile.TemporaryDirectory() as tmp:
     data = base / "data"
     bb = data / "adb/ksu/bin/busybox"
     bb.parent.mkdir(parents=True)
-    shutil.copy(q / "usr/bin/busybox", bb)
+    cached_bb = q / "usr/bin/busybox"
+    cached_proot = q / "usr/bin/proot"
+    bb_src = cached_bb if cached_bb.is_file() else Path(shutil.which("busybox"))
+    proot = cached_proot if cached_proot.is_file() else Path(shutil.which("proot"))
+    run_env = env if cached_proot.is_file() else os.environ
+    shutil.copy(bb_src, bb)
     mod = data / "adb/modules/concord_root"
     shutil.copytree(ROOT / "module", mod)
     (mod / "bin").mkdir()
@@ -23,8 +29,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
     def run(script, *args, ok=True):
         p = subprocess.run(
-            [q / "usr/bin/proot", "-b", f"{data}:/data", bb, "sh", mod / script, *args],
-            env=env,
+            [proot, "-b", f"{data}:/data", bb, "sh", mod / script, *args],
+            env=run_env,
             text=True,
             capture_output=True,
             timeout=15,
