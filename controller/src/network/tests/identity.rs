@@ -32,12 +32,13 @@ fn access_plan() {
     let configuration = parse(&a).unwrap();
     assert!(resolve(&configuration).unwrap().equal(&single()));
     a.mode = "exclude".into();
-    assert_eq!(ranges(&resolve(&a).unwrap().apps), ["10100-10101"]);
+    let excluded = resolve(&a).unwrap();
+    assert_eq!(excluded.users, [0]);
+    assert_eq!(ranges(&excluded.apps), ["10200"]);
     a.enabled = false;
-    let mut got = resolve(&a).unwrap();
-    assert_eq!(ranges(&got.apps), ["10100-10101", "10200"]);
-    got.apps[0].uid = 17777;
-    assert!(got.check(&run).is_err() && !got.valid());
+    let got = resolve(&a).unwrap();
+    assert_eq!(got.users, [0]);
+    assert!(got.apps.is_empty() && got.valid());
     a.mode = "include".into();
     a.enabled = true;
     for package in ["test.old", "test.concord.shared", "system.low"] {
@@ -93,7 +94,7 @@ fn guard_access_requires_explicit_scope() {
 }
 
 #[test]
-fn hidden_uid_shares_and_ambiguous_packages_are_ineligible() {
+fn hidden_uid_shares_and_ambiguous_packages_are_labelled() {
     let run = |name: &str, args: &[&str]| {
         assert_eq!(name, "cmd");
         if args == ["user", "list"] {
@@ -119,9 +120,46 @@ fn hidden_uid_shares_and_ambiguous_packages_are_ineligible() {
     let plan =
         parse_access(br#"{"network":"apps","mode":"exclude","allow":[],"deny":[]}"#).unwrap();
     let t = plan.resolve(&run, 21111, 21112).unwrap();
-    assert_eq!(ranges(&t.apps), ["11001", "11999"]);
+    assert_eq!(t.users, [0]);
+    assert!(t.apps.is_empty());
     assert_eq!((t.proxy_port(), t.resolver_port()), (21111, 21112));
     assert!(t.check(&run).is_ok());
+}
+
+#[test]
+fn whole_user_ranges_follow_shared_uid_exceptions() -> anyhow::Result<()> {
+    let run = |_: &str, args: &[&str]| {
+        Ok(match args {
+            ["user", "list"] => "UserInfo{10:work:0}",
+            [.., "0"] => "package:a.one uid:10042\npackage:a.two uid:10042",
+            [.., "10"] => "package:a.one uid:1010042",
+            _ => unreachable!(),
+        }
+        .to_owned())
+    };
+    let mut p = parse_access(br#"{"network":"apps","enabled":true,"mode":"exclude","allow":[],"deny":["gone.app","a.one","a.two"]}"#)?;
+    let target = p.resolve(&run, 17892, 11053)?;
+    assert_eq!(target.apps.len(), 1);
+    replace_users("1234abcd", &target, &|_, args| {
+        assert_eq!(
+            args[0],
+            "*mangle\n-F CFR_1234abcd_U\n-A CFR_1234abcd_U -m owner --uid-owner 10042 -j RETURN\n-A CFR_1234abcd_U -m owner --uid-owner 10000-19999 -j CFR_1234abcd_O\n-A CFR_1234abcd_U -m owner --uid-owner 1010000-1019999 -j CFR_1234abcd_O\nCOMMIT\n"
+        );
+        Ok(String::new())
+    })?;
+    p.enabled = false;
+    let all = p.resolve(
+        &|_, args| {
+            assert_eq!(args, ["user", "list"]);
+            Ok("UserInfo{10:work:0}".into())
+        },
+        17892,
+        11053,
+    )?;
+    assert_eq!(all.users, [0, 10]);
+    assert!(all.apps.is_empty() && !all.is_empty());
+    all.check(&|_, _| panic!("whole ranges do not depend on installed packages"))?;
+    Ok(())
 }
 
 #[test]

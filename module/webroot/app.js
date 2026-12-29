@@ -443,8 +443,13 @@ document.addEventListener("keydown", (e) => {
     navigate(origin);
   }
 });
+function captureLabel(c) {
+  if (c.users)
+    return c.excluded ? "接管应用段，排除 " + c.excluded + " 个 UID" : "接管全部应用";
+  return "接管 " + c.count + " 个 UID";
+}
 function brief(p) {
-  if (!p.enabled) return "所有可选应用";
+  if (!p.enabled) return "全部应用";
   if (p.mode === "include")
     return p.allow.length
       ? "仅代理 " + p.allow.length + " 个应用"
@@ -1581,7 +1586,6 @@ function paint() {
   $("repair").disabled = busy;
   txt("profileTitle", s.configured ? active?.name || "原有配置" : "尚未添加");
   const local = p.network === "loopback";
-  const count = s.capture?.count;
   const summary = local ? "仅本机代理" : brief(p) + " · " + familiesOf(p);
   txt("currentApp", s.paused ? "已暂停 · " + summary : summary);
   txt(
@@ -1607,10 +1611,8 @@ function paint() {
       : local
         ? "仅使用本机混合端口的应用会经过核心。"
         : live
-          ? count
-            ? "已接管 " +
-              count +
-              " 个应用 · " +
+          ? s.capture?.users || s.capture?.count
+            ? "已" + captureLabel(s.capture) + " · " +
               (guarded
                 ? "系统代查 DNS 和核心的直连规则仍可用。"
                 : s.capture.ipv6

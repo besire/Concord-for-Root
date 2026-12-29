@@ -89,7 +89,7 @@ impl Writer<'_> {
     }
 
     pub(super) fn set_runtime(&self, target: &Target) -> Result<()> {
-        if target.apps.is_empty() && target.dns.is_empty() {
+        if target.is_empty() {
             return self.cleanup(true);
         }
         let mut current = network::read_session(self.store)?;

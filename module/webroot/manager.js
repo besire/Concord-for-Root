@@ -334,9 +334,7 @@ const manager = (() => {
           ? "已运行 " +
             clock(state.uptime) +
             " · " +
-            (state.capture
-              ? "接管 " + state.capture.count + " 个应用"
-              : "本机端口") +
+            (state.capture ? captureLabel(state.capture) : "本机端口") +
             (info.guarded ? " · 异常阻断开启" : "") +
             " · " +
             bytes(state.memory)
@@ -419,7 +417,7 @@ const manager = (() => {
         state.outbound,
         state.mode,
         s.timeout,
-        state.capture?.count,
+        state.capture?.count ?? state.capture?.excluded,
       ]);
       if (key !== testKey) {
         testKey = key;

@@ -1143,11 +1143,15 @@ def test(d):
         reused_dns(other, 24756, True)
         request(selected, True, True)
         request(other, True, True)
-        assert save_plan({**both, "mode": "exclude"})["capture"]["count"] == 2
+        excluded = save_plan({**both, "mode": "exclude"})["capture"]
+        assert excluded == {"users": [0], "excluded": 1, "dns": app["dns"]}
         reused_dns(other, 24756, True)
         request(other, False, True)
         request(selected, True, True)
-        assert save_plan({**both, "enabled": False})["capture"]["count"] == 3
+        whole = save_plan({**both, "enabled": False})["capture"]
+        assert whole == {"users": [0], "excluded": 0, "dns": app["dns"]}
+        request(10103, True, True)
+        request(19999, True, True)
         request(other, True, True)
         request(selected, True, True)
         request(0, False, True)

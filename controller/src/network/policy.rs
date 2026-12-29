@@ -5,7 +5,7 @@
 use anyhow::{Result, bail, ensure};
 
 use super::access::ranges;
-use super::{Identity, NetRun, Target};
+use super::{NetRun, Target};
 
 pub(super) const MARK: &str = "0x6000000/0xf000000";
 pub(super) const PRIORITY: &str = "9000";
@@ -79,13 +79,27 @@ impl OwnerTable {
         }
     }
 
-    fn users(self, id: &str, apps: &[Identity]) -> Operation {
+    fn users(self, id: &str, target: &Target) -> Operation {
         let source = format!("CFR_{id}_U");
         let head = format!("*{}\n-F {source}\n", self.tab);
         let mut body = head.clone();
-        for uid in ranges(apps) {
+        let output = format!("CFR_{id}_O");
+        let jump = if target.users.is_empty() {
+            &output
+        } else {
+            "RETURN"
+        };
+        for uid in ranges(&target.apps) {
             body.push_str(&format!(
-                "-A {source} -m owner --uid-owner {uid} -j CFR_{id}_O\n"
+                "-A {source} -m owner --uid-owner {uid} -j {jump}\n"
+            ));
+        }
+        for user in &target.users {
+            let base = user * 100000;
+            body.push_str(&format!(
+                "-A {source} -m owner --uid-owner {}-{} -j {output}\n",
+                base + 10000,
+                base + 19999
             ));
         }
         body.push_str("COMMIT\n");
@@ -132,7 +146,7 @@ impl Target {
 pub fn replace_users(id: &str, target: &Target, run: &NetRun<'_>) -> Result<()> {
     ensure!(valid_id(id) && target.valid(), "接管参数无效");
     for table in target.tables() {
-        table.users(id, &target.apps).execute(run, false)?;
+        table.users(id, target).execute(run, false)?;
     }
     Ok(())
 }
@@ -234,7 +248,7 @@ fn family_policy(
             ops.push(mangle.firewall("-A",&input,&format!("-p {proto} ! --dport 53 -j TPROXY --on-ip {loopback} --on-port {} --tproxy-mark {MARK}",t.proxy_port())));
         }
     }
-    ops.push(mangle.users(id, &t.apps));
+    ops.push(mangle.users(id, t));
     ops.push(route(
         family,
         "route",

@@ -91,7 +91,7 @@ impl Controller {
         let target = self.resolve(&plan)?;
         let started = if self.pid().is_none() {
             let base = self.store.read(ACTIVE)?;
-            let bytes = if target.apps.is_empty() && target.dns.is_empty() {
+            let bytes = if target.is_empty() {
                 base
             } else {
                 self.overlay(&base, &target)?
@@ -104,7 +104,7 @@ impl Controller {
             self.launch(mode)?
         };
         self.activate_scope(mode, &plan, &target, |writer, next| {
-            if started.is_some() && (!next.apps.is_empty() || !next.dns.is_empty()) {
+            if started.is_some() && !next.is_empty() {
                 // The new process already loaded the validated listeners.
                 network::preflight(next, writer.run)?;
                 if next.dns == "device" {

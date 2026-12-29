@@ -34,7 +34,15 @@ pub(super) fn has_route(lines: &str, pattern: &str) -> bool {
 
 pub fn verify_policy(s: &Session, run: &NetRun<'_>) -> Result<()> {
     // An empty data whitelist still intercepts netd DNS under UID 0.
-    let uid = s.target.apps.first().map_or(0, |app| app.uid).to_string();
+    let t = &s.target;
+    let uid = if t.users.is_empty() {
+        t.apps.first().map_or(0, |app| app.uid)
+    } else {
+        (10000..20000)
+            .find(|uid| t.apps.binary_search_by_key(uid, |app| app.uid).is_err())
+            .unwrap_or(0)
+    }
+    .to_string();
     for &family in s.target.families() {
         let rules = run("ip", &[family, "rule", "show"])?;
         check_local_rule(&s.target, &rules)?;
