@@ -245,6 +245,19 @@ fn route_delay(failures: usize) -> Option<Duration> {
 }
 
 #[cfg(any(target_os = "android", test))]
+fn default_sources(run: &crate::network::NetRun<'_>) -> Vec<String> {
+    [("-4", "192.0.2.1"), ("-6", "2001:db8::1")]
+        .into_iter()
+        .filter_map(|(family, destination)| {
+            let route = run("ip", &[family, "route", "get", destination]).ok()?;
+            let mut fields = route.split_whitespace();
+            fields.find(|s| *s == "src")?;
+            fields.next().map(String::from)
+        })
+        .collect()
+}
+
+#[cfg(any(target_os = "android", test))]
 fn check_routes(
     ctl: &Controller,
     lost: &mut Option<crate::network::Target>,
@@ -298,6 +311,29 @@ fn check_routes(
 mod tests {
     use super::*;
     use crate::store::TestDir;
+
+    #[test]
+    fn default_sources_follow_the_selected_routes() {
+        let sources = |v4: &str| {
+            default_sources(&|tool, args| {
+                assert_eq!(tool, "ip");
+                match args {
+                    ["-4", "route", "get", "192.0.2.1"] => {
+                        Ok(format!("192.0.2.1 {v4} uid 0\n    cache"))
+                    }
+                    ["-6", "route", "get", "2001:db8::1"] => {
+                        Ok("2001:db8::1 via fe80::1 dev wlan0 src 2001:db8::5 metric 1024".into())
+                    }
+                    _ => panic!("unexpected command"),
+                }
+            })
+        };
+        let old = sources("dev rmnet0 table 101 src 10.1.1.2");
+        let current = sources("via 192.168.1.1 dev wlan0 src 192.168.1.2");
+        assert_eq!(old, ["10.1.1.2", "2001:db8::5"]);
+        assert_eq!(current, ["192.168.1.2", "2001:db8::5"]);
+    }
+
     #[test]
     fn module_watch_wakes_on_create_and_rename() -> anyhow::Result<()> {
         let dir = TestDir::new();
@@ -539,22 +575,7 @@ impl Controller {
                     }
                     file
                 };
-                let addresses = || -> anyhow::Result<Vec<String>> {
-                    let rows =
-                        network::system_run("ip", &["-o", "addr", "show", "scope", "global"])?;
-                    let mut ips: Vec<_> = rows
-                        .lines()
-                        .filter_map(|r| {
-                            r.split_whitespace()
-                                .nth(3)?
-                                .split_once('/')
-                                .map(|(ip, _)| ip.to_owned())
-                        })
-                        .collect();
-                    ips.sort_unstable();
-                    Ok(ips)
-                };
-                let mut before = addresses().unwrap_or_default();
+                let mut before = default_sources(&network::system_run);
                 let mut failures = 0;
                 let mut lost_target = None;
                 let mut buf = [0; 8192];
@@ -579,7 +600,7 @@ impl Controller {
                     if repaired || !ok {
                         drain(events.as_raw_fd(), &mut buf);
                     }
-                    let after = addresses().unwrap_or_default();
+                    let after = default_sources(&network::system_run);
                     let ip_changed = !after.is_empty() && before != after;
                     if !ip_changed && ok && !repaired && failures == 0 {
                         continue;
