@@ -157,6 +157,7 @@ impl Bypass {
         let mut rules = Vec::new();
         if self.no_wifi {
             rules.push("-o wlan+".into());
+            rules.push("-o v4-wlan+".into());
         }
         if self.no_mobile {
             rules.extend(
@@ -164,6 +165,7 @@ impl Bypass {
                     "-o rmnet+",
                     "-o v4-rmnet+",
                     "-o ccmni+",
+                    "-o v4-ccmni+",
                     "-o pdp+",
                     "-o wwan+",
                 ]

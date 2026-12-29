@@ -209,12 +209,20 @@ fn whole_user_ranges_follow_shared_uid_exceptions() -> anyhow::Result<()> {
 }
 
 #[test]
-fn mobile_bypass_includes_clat_interfaces() {
+fn bypass_includes_clat_interfaces() {
     let filter = Bypass {
         no_mobile: true,
         ..Default::default()
     };
-    assert!(filter.selectors(false).iter().any(|s| s == "-o v4-rmnet+"));
+    let mobile = filter.selectors(false);
+    assert!(mobile.iter().any(|s| s == "-o v4-rmnet+"));
+    assert!(mobile.iter().any(|s| s == "-o v4-ccmni+"));
+    assert!(!mobile.iter().any(|s| s == "-o v4-wlan+"));
+    let wifi = Bypass {
+        no_wifi: true,
+        ..Default::default()
+    };
+    assert_eq!(wifi.selectors(false), ["-o wlan+", "-o v4-wlan+"]);
 }
 
 #[test]
