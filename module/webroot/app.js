@@ -1400,6 +1400,9 @@ $("flowSearch").oninput = paintFlows;
 function serviceInfo() {
   const s = state,
     live = !!s.running,
+    routeFault = live && !s.paused && s.routeEvent?.ok === false
+      ? "网络变更后转发规则自愈失败，请在服务管理中重建转发规则。"
+      : "",
     blocked = !!s.protection?.blocked,
     recovering = !!s.recovering,
     pending = recovering || blocked || !!s.unavailable,
@@ -1416,7 +1419,7 @@ function serviceInfo() {
   if (s.unavailable) status = "状态未知";
   else if (recovering) status = "恢复中";
   else if (blocked) status = "阻断中";
-  else if (s.networkFault) status = "需要检查";
+  else if (s.networkFault || routeFault) status = "需要检查";
   else if (live) status = s.paused ? "已暂停接管" : "运行中";
   else if (s.supervised) status = "未就绪";
   else if (s.fault) status = "异常";
@@ -1432,7 +1435,7 @@ function serviceInfo() {
       : "",
     recovering
       ? "正在尝试恢复服务。手动停止会取消本次重试。"
-      : s.networkFault || s.fault || "",
+      : s.networkFault || routeFault || s.fault || "",
     recovering && manager.ui.refresh === "0" ? "点右上角刷新查看进度。" : "",
     s.unavailable ? "。无法确认服务与阻断状态，请刷新后检查。" : "",
   ].join("");
@@ -1448,6 +1451,7 @@ function serviceInfo() {
     release,
     retry,
     retryLabel,
+    routeFault,
     details,
   };
 }
@@ -1465,7 +1469,7 @@ function paint() {
     { live, blocked, guarded, pending, needsCleanup, stopped } = info,
     p = currentPlan(),
     active = activeProfile();
-  $("hero").classList.toggle("live", live && !s.networkFault && !pending);
+  $("hero").classList.toggle("live", live && !s.networkFault && !info.routeFault && !pending);
   $("hero").classList.toggle("blocked", blocked);
   txt("state", info.status);
   txt("boot", s.enabled && manager.options().resume ? "开机自启" : "自启关闭");
@@ -1622,7 +1626,7 @@ function paint() {
     "error",
     pending && (page === "overview" || page === "service")
       ? ""
-      : s.networkFault || s.fault || "",
+      : s.networkFault || info.routeFault || s.fault || "",
   );
   $("error").hidden = !$("error").textContent;
   $("proxyNav").hidden = !s.configured || !canPick;

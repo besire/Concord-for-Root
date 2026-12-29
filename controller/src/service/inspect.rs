@@ -101,7 +101,9 @@ impl Writer<'_> {
         if !changed && let Err(e) = self.verify(&session) {
             return Err(self.interrupt(e));
         }
-        network::counters(&session, self.run)
+        let hits = network::counters(&session, self.run)?;
+        let _ = self.store.remove("route-event.json");
+        Ok(hits)
     }
 
     fn interrupt(&self, error: anyhow::Error) -> anyhow::Error {

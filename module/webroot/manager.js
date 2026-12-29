@@ -406,7 +406,7 @@ const manager = (() => {
     if (page === "network") paintDNS();
     $("serviceStatus").classList.toggle(
       "online",
-      live && !paused && !pending && !state.networkFault,
+      live && !paused && !pending && !state.networkFault && !info.routeFault,
     );
     $("serviceStatus").classList.toggle("bad", info.blocked);
     if (page === "overview") {

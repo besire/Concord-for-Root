@@ -257,11 +257,11 @@ pub fn prepare_protection(store: &Store, on: bool, t: &Target, run: &NetRun<'_>)
     if !on {
         return Ok(false);
     }
-    t.check(run)?;
-    ensure!(valid_apps(&t.apps), "白名单不完整，无法启用异常阻断");
     if existing.is_some_and(|p| p.ready && p.apps == t.apps && p.verify(run).is_ok()) {
         return Ok(false);
     }
+    t.check(run)?;
+    ensure!(valid_apps(&t.apps), "白名单不完整，无法启用异常阻断");
     let mut p = Protection {
         boot: boot_id()?,
         id: random_hex(4)?,
@@ -282,6 +282,19 @@ pub fn prepare_protection(store: &Store, on: bool, t: &Target, run: &NetRun<'_>)
         return Err(error);
     }
     Ok(true)
+}
+
+pub fn repair_protection(store: &Store, run: &NetRun<'_>) -> Result<bool> {
+    let Some(committed) = current(store, PROTECTION_FILE)? else {
+        return Ok(false);
+    };
+    let target = Target {
+        apps: committed.apps,
+        ..Target::default()
+    };
+    let staged = prepare_protection(store, true, &target, run)?;
+    commit_protection(store, true, staged, run)?;
+    Ok(staged)
 }
 
 pub fn commit_protection(store: &Store, on: bool, staged: bool, run: &NetRun<'_>) -> Result<()> {

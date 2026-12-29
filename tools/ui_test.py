@@ -27,6 +27,7 @@ window.ksu={...mockKSU,exec(cmd,opts,key){
  window[key]=(code,out)=>{
   if(!out)return cb(code,out);
   const data=JSON.parse(out);
+  if(data.access&&window.routeFailed)data.routeEvent={ok:false};
   if(data.access&&window.interrupted){
     if(op==="start")window.interrupted=false;
     else{delete data.capture;data.networkFault="转发检查失败";data.canReapply=true}
@@ -238,7 +239,12 @@ def main_path(browser):
     assert p.locator("#save").is_hidden()
     click(p, "#backBtn")
     click(p, "#tools [data-page=diagnose]")
+    p.evaluate("window.routeFailed = true")
+    click(p, "#refreshBtn")
+    p.locator('#error:has-text("自愈失败")').wait_for()
+    p.evaluate("window.routeFailed = false")
     click(p, "#inspect")
+    assert p.locator("#error").is_hidden()
     assert int(content(p, "tcpHits")) > 0
     assert "IPv6 命中 TCP 23" in content(p, "hitNote")
     click(p, "#probe")

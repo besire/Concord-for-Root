@@ -23,6 +23,7 @@ pub use policy::{preflight, replace_users};
 pub use protection::{
     NEXT_PROTECTION, PROTECTION_FILE, commit_protection, describe_protection, has_protection,
     prepare_protection, purge_stale_protection, release_guard, release_protection,
+    repair_protection,
 };
 pub use runner::{NetRun, RunError, system_run};
 

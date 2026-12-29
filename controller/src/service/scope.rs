@@ -164,6 +164,7 @@ impl Controller {
         }
         let _ = store.remove(PAUSED);
         let _ = store.remove(INTERRUPTED);
+        let _ = store.remove("route-event.json");
         network::commit_protection(store, protect, staged, writer.run)
     }
 

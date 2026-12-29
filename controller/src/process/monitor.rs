@@ -184,10 +184,82 @@ fn repair_session(
     crate::network::detach(store, s, run).is_ok() && attach_target(store, target, run)
 }
 
+#[cfg(any(target_os = "android", test))]
+fn route_event(read: io::Result<usize>) -> bool {
+    match read {
+        Ok(n) => n > 0,
+        Err(e) => e.raw_os_error() == Some(libc::ENOBUFS),
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+fn route_delay(failures: usize) -> Option<Duration> {
+    Some(Duration::from_secs(match failures {
+        1 => 1,
+        2 => 3,
+        3 => 10,
+        4 => 30,
+        _ => return None,
+    }))
+}
+
+#[cfg(any(target_os = "android", test))]
+fn check_routes(
+    store: &crate::store::Store,
+    lost: &mut Option<crate::network::Target>,
+    run: &crate::network::NetRun<'_>,
+) -> anyhow::Result<bool> {
+    use crate::{network, recovery::PAUSED};
+    if store.exists(PAUSED) {
+        *lost = None;
+        return Ok(false);
+    }
+    let guard = network::repair_protection(store, run);
+    let repaired = match network::read_session(store)? {
+        Some(mut s) if s.ready || lost.is_some() => {
+            *lost = None;
+            if s.ready && network::verify_policy(&s, run).is_ok() {
+                return guard;
+            }
+            *lost = Some(s.target.clone());
+            repair_session(store, &mut s, run)
+        }
+        None if let Some(t) = lost.as_ref() => {
+            let plan = network::read_access(store)?;
+            let next = plan.resolve(run, t.proxy_port(), t.resolver_port())?;
+            if next.is_empty() {
+                *lost = None;
+                return guard;
+            }
+            attach_target(store, next, run)
+        }
+        _ => return guard,
+    };
+    anyhow::ensure!(repaired, "转发规则重建失败");
+    *lost = None;
+    guard?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::store::TestDir;
+    #[test]
+    fn route_overflow_and_bounded_retries() {
+        assert!(route_event(Err(io::Error::from_raw_os_error(
+            libc::ENOBUFS
+        ))));
+        assert!(route_event(Ok(1)));
+        assert!(!route_event(Ok(0)));
+        assert!(!route_event(Err(io::Error::from_raw_os_error(libc::EBADF))));
+        assert_eq!(route_delay(0), None);
+        assert_eq!(
+            (1..).map_while(route_delay).collect::<Vec<_>>(),
+            [1, 3, 10, 30].map(Duration::from_secs)
+        );
+    }
+
     #[test]
     fn replace_only_once_per_minute() {
         let now = Instant::now();
@@ -227,7 +299,7 @@ mod tests {
             dns: String::new(),
             ..Target::default()
         };
-        let mut stale = Session {
+        let stale = Session {
             target,
             batch: true,
             id: "deadbeef".into(),
@@ -305,7 +377,7 @@ mod tests {
             }
         };
 
-        assert!(repair_session(&dir.store, &mut stale, &run));
+        assert!(check_routes(&dir.store, &mut None, &run)?);
         let fresh = read_session(&dir.store)?.expect("fresh session saved");
         assert!(fresh.ready);
         assert_ne!(fresh.id, "deadbeef");
@@ -319,11 +391,7 @@ impl Controller {
     // Wait for link address or routing-rule changes (including netd restarts),
     // never polling periodically. The monitor stays responsive to control.sock.
     fn watch_routes(&self) {
-        use crate::{
-            network,
-            recovery::{NETWORK_LOCK, PAUSED},
-            settings::Preferences,
-        };
+        use crate::{network, recovery::NETWORK_LOCK, settings::Preferences};
         use std::os::fd::FromRawFd;
         const ROUTE_GROUPS: u32 = 0x10 | 0x80 | 0x100 | 0x40000;
         fn drain(fd: std::os::fd::RawFd, buf: &mut [u8]) {
@@ -376,71 +444,51 @@ impl Controller {
                     Ok(ips)
                 };
                 let mut before = addresses().unwrap_or_default();
-                let mut last_repair: Option<Instant> = None;
-                let mut lost_target: Option<network::Target> = None;
+                let mut failures = 0;
+                let mut lost_target = None;
                 let mut buf = [0; 8192];
-                while events.read(&mut buf).is_ok_and(|n| n > 0) {
-                    std::thread::sleep(Duration::from_millis(1000));
+                loop {
+                    let delay = route_delay(failures);
+                    if delay.is_none() && !route_event(events.read(&mut buf)) {
+                        return;
+                    }
+                    // Coalesce a burst on the first event. Retry without waiting for another.
+                    std::thread::sleep(delay.unwrap_or(Duration::from_secs(1)));
                     drain(events.as_raw_fd(), &mut buf);
+                    if ctl.pid().is_none() {
+                        lost_target = None;
+                        failures = 0;
+                        continue;
+                    }
+                    let result = ctl.store.lock(NETWORK_LOCK).and_then(|_lock| {
+                        check_routes(&ctl.store, &mut lost_target, &network::system_run)
+                    });
+                    let ok = result.is_ok();
+                    let repaired = result.unwrap_or(false);
+                    if repaired || !ok {
+                        drain(events.as_raw_fd(), &mut buf);
+                    }
                     let after = addresses().unwrap_or_default();
                     let ip_changed = !after.is_empty() && before != after;
-                    let old = if ip_changed {
+                    if !ip_changed && ok && !repaired && failures == 0 {
+                        continue;
+                    }
+                    failures = if ok {
+                        0
+                    } else if delay.is_some() {
+                        failures + 1
+                    } else {
+                        1
+                    };
+                    let old = if ok && ip_changed {
                         std::mem::replace(&mut before, after)
                     } else {
                         Vec::new()
                     };
-                    if ctl.pid().is_none() {
-                        lost_target = None;
-                        continue;
-                    }
-                    let Ok(Some(lock)) = ctl.store.try_lock(NETWORK_LOCK) else {
-                        continue;
-                    };
-                    let mut repaired = false;
-                    let ok = match network::read_session(&ctl.store) {
-                        Ok(Some(mut s)) if s.ready => {
-                            lost_target = None;
-                            if network::verify_policy(&s, &network::system_run).is_ok() {
-                                true
-                            } else if last_repair
-                                .is_none_or(|t| t.elapsed() >= Duration::from_secs(5))
-                            {
-                                last_repair = Some(Instant::now());
-                                let target = s.target.clone();
-                                repaired = repair_session(&ctl.store, &mut s, &network::system_run);
-                                if !repaired {
-                                    lost_target = Some(target);
-                                }
-                                drain(events.as_raw_fd(), &mut buf);
-                                repaired
-                            } else {
-                                false
-                            }
-                        }
-                        Ok(None)
-                            if !ctl.store.exists(PAUSED)
-                                && lost_target.is_some()
-                                && last_repair
-                                    .is_none_or(|t| t.elapsed() >= Duration::from_secs(5)) =>
-                        {
-                            last_repair = Some(Instant::now());
-                            let target = lost_target.clone().unwrap();
-                            repaired = attach_target(&ctl.store, target, &network::system_run);
-                            if repaired {
-                                lost_target = None;
-                            }
-                            drain(events.as_raw_fd(), &mut buf);
-                            repaired
-                        }
-                        _ => continue,
-                    };
-                    drop(lock);
-                    if !ip_changed && ok && !repaired {
-                        continue;
-                    }
                     let mut closed = 0;
                     if ok
                         && ip_changed
+                        && ctl.store.exists(network::CAPTURE_FILE)
                         && let Ok(opts) = Preferences::load(&ctl.store)
                     {
                         ctl.opts = opts;
