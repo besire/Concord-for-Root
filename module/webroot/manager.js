@@ -5,6 +5,7 @@
 const manager = (() => {
   const pages = {
     service: "服务管理",
+    backup: "备份与恢复",
     filters: "网络过滤",
     ports: "端口设置",
     engine: "核心参数",
@@ -25,6 +26,8 @@ const manager = (() => {
     "rules",
   ];
   const controlDefaults = {
+    dohDomestic: ["https://223.5.5.5/dns-query", "https://1.12.12.12/dns-query"],
+    dohForeign: ["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"],
     ports: { mixed: 17891, api: 19091, tproxy: 17892, dns: 11053 },
     engine: {
       sniff: true,
@@ -365,6 +368,7 @@ const manager = (() => {
         );
       }
     }
+    $("importBackup").disabled = busy;
     $("clearDNS").disabled = !ready || !state.capture?.dns;
     $("rebuild").disabled = !ready || p.network !== "apps" || paused;
     $("profileActions").hidden = !state.configured;
@@ -540,6 +544,8 @@ const manager = (() => {
         break;
       }
       case "network":
+        assign("dohDomestic", s.dohDomestic.join("\n"));
+        assign("dohForeign", s.dohForeign.join("\n"));
         assign("localHosts", draft.filter?.hosts);
         paintDNS();
         break;
@@ -588,6 +594,7 @@ const manager = (() => {
         assign("editLink", "");
         assign("editAgent", p.agent);
         check("editVia", !!p.viaCurrent);
+        assign("editHours", p.updateHours || 0);
         $("editRemote").hidden = !p.remote;
         txt(
           "metaSummary",
@@ -671,6 +678,7 @@ const manager = (() => {
             link: value("editLink").trim(),
             agent: value("editAgent").trim(),
             viaCurrent: checked("editVia"),
+            updateHours: Number(value("editHours")),
           },
         };
       case "rules":
@@ -1037,7 +1045,11 @@ const manager = (() => {
   }
   function appendOriginal(r) {
     const parts = r.line.split(",").map((x) => x.trim());
-    const [kind, match, target] = parts;
+    const kind = parts.shift();
+    while (parts.length > 2 && /^(no-resolve|src|extended-matching)$/i.test(parts.at(-1)))
+      parts.pop();
+    const target = parts.length > 1 ? parts.pop() : "";
+    const match = parts.join(",");
     const type = kind.toUpperCase(),
       last = type === "MATCH",
       dest = last ? match : target;
@@ -1404,6 +1416,55 @@ const manager = (() => {
         "preferences",
         JSON.stringify({ autoRestart: !options().autoRestart }),
       );
+    $("exportBackup").onclick = async () => {
+      $("backupResult").hidden = true;
+      $("exportBackup").disabled = true;
+      try {
+        const result = await command("backup");
+        txt("backupResult", result.path);
+        $("backupResult").hidden = false;
+      } catch (error) {
+        notice(error.message);
+      } finally {
+        $("exportBackup").disabled = false;
+      }
+    };
+    $("importBackup").onclick = () => $("backupFile").click();
+    $("backupFile").onchange = async (event) => {
+      const file = event.target.files[0];
+      event.target.value = "";
+      if (!file || busy) return;
+      if (file.size > 2097152) return notice("文件超过 2 MiB");
+      const view = generation;
+      try {
+        const data = await file.text();
+        if (view !== generation) return;
+        sheet("恢复备份？", [
+          "将覆盖模块设置、应用名单和同名配置的本地规则，可能改变当前网络接管及异常阻断。",
+          [
+            "确认恢复",
+            async () => {
+              $("backupResult").hidden = true;
+              if (!(await update("restore-settings", data))) return;
+              const names = state.skippedProfiles;
+              txt(
+                "backupResult",
+                names.length
+                  ? "已恢复，未找到同名配置，已跳过 " + names.join("、")
+                  : "已恢复设置、应用名单和本地规则",
+              );
+              $("backupResult").hidden = false;
+              if (state.capture?.dns) await update("reload");
+            },
+            false,
+            true,
+          ],
+          ["取消"],
+        ]);
+      } catch {
+        if (view === generation) notice("无法读取备份文件");
+      }
+    };
     $("clearDNS").onclick = () => serviceCommand("flush-dns");
     $("rebuild").onclick = () => serviceCommand("restore");
     $("stopForPorts").onclick = () =>

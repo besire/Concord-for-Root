@@ -24,7 +24,7 @@ impl Runtime for Controller {
         Ok((bytes, config::read_quota(&quota)))
     }
 
-    fn validate(&self, path: &str) -> Result<()> {
+    fn validate(&self, path: &str) -> Result<Vec<String>> {
         Controller::validate(self, path)
     }
 
@@ -35,7 +35,7 @@ impl Runtime for Controller {
         self.store.save(CANDIDATE, new)?;
         let result = self
             .validate(CANDIDATE)
-            .and_then(|()| self.swap_candidate(new, old));
+            .and_then(|_| self.swap_candidate(new, old));
         let _ = self.store.remove(CANDIDATE);
         result
     }

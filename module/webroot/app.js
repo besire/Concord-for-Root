@@ -90,9 +90,19 @@ function planKey(plan) {
       .sort(([a], [b]) => a.localeCompare(b)),
   ]);
 }
+function dohChanges() {
+  if (page !== "network" || draft.dns !== "device" || draft.network !== "apps") return;
+  const changes = {};
+  for (const key of ["dohDomestic", "dohForeign"]) {
+    const urls = $(key).value.split("\n").map((s) => s.trim()).filter(Boolean);
+    if (JSON.stringify(urls) !== JSON.stringify(manager.options()[key]))
+      changes[key] = urls;
+  }
+  if (Object.keys(changes).length) return changes;
+}
 function dirty() {
   if (page === "metadata" && transfer?.view === generation) return false;
-  return manager.dirty() || (isEdit() && draft && planKey(draft) !== baseline);
+  return manager.dirty() || !!dohChanges() || (isEdit() && draft && planKey(draft) !== baseline);
 }
 const make = (tag, cls, text) => {
   const el = document.createElement(tag);
@@ -566,6 +576,7 @@ for (const b of $all("[data-network]"))
     draft.network = b.dataset.network;
     paintNetwork();
   };
+for (const key of ["dohDomestic", "dohForeign"]) $(key).oninput = editHeader;
 $("dns").oninput = () => {
   draft.dns = $("dns").value;
   paintNetwork();
@@ -797,7 +808,12 @@ function saveEdit(next) {
       ["放弃更改并查看仪表盘", () => show("overview"), false, true],
     ]);
   const apply = async () => {
-    if (await update("access", JSON.stringify(draft))) {
+    const doh = dohChanges();
+    if (doh) {
+      if (!(await update("preferences", JSON.stringify(doh)))) return;
+      if (state.capture?.dns && !(await update("reload"))) return;
+    }
+    if (planKey(draft) === baseline || await update("access", JSON.stringify(draft))) {
       draft = copyOfPlan();
       baseline = planKey(draft);
       editHeader();
@@ -946,7 +962,9 @@ function paintGroups() {
   txt(
     "groupNote",
     !names.length
-      ? "没有匹配的节点"
+      ? offline && !g.all.length
+        ? "启动服务后由核心加载节点"
+        : "没有匹配的节点"
       : groupStatus(g, diverted) + " · " + names.length + " 项",
   );
   const timed = (n) =>
@@ -1177,6 +1195,9 @@ function paintConfig() {
         updating ? "正在更新…" : "更新于 " + stamp,
       ),
     );
+    if (p.updateHours) detail.append(make("small", "", "每 " + p.updateHours + " 小时更新"));
+    if (p.skipped?.length)
+      detail.append(make("small", "", "已跳过 " + p.skipped.join("、")));
     if (p.quota) detail.append(make("small", "quota", manager.quota(p)));
     b.append(mark, detail);
     press(b, active);
@@ -1203,6 +1224,8 @@ function paintConfig() {
     more.disabled = busy;
     more.onclick = () => {
       const actions = [["编辑配置", () => manager.editProfile(p)]];
+      if (p.skipped?.length)
+        actions.push(["已跳过的节点", () => sheet("已跳过的节点", [p.skipped.join("、"), ["关闭"]])]);
       if (active) actions.push(["分流规则", () => navigate("rules")]);
       if (!active) actions.push(["使用这份配置", b.onclick]);
       if (p.remote && !transfer)
@@ -1266,6 +1289,7 @@ $("fetchBtn").onclick = () => {
       name: $("newName").value.trim(),
       link,
       agent: $("newAgent").value.trim(),
+      updateHours: Number($("newHours").value),
       viaCurrent:
         $("newVia").getAttribute("aria-checked") === "true" || undefined,
     }),
@@ -1495,7 +1519,7 @@ function paint() {
   }
   $("stopRecovery").disabled = busy;
   $("toggle").disabled = busy;
-  for (const id of ["dns", "useAccess", "useIPv6"]) $(id).disabled = busy;
+  for (const id of ["dns", "dohDomestic", "dohForeign", "useAccess", "useIPv6"]) $(id).disabled = busy;
   const adding = transfer?.action === "add" && transfer.view === generation;
   for (const id of [
     "fetchBtn",
@@ -1505,6 +1529,7 @@ function paint() {
     "link",
     "newName",
     "newVia",
+    "newHours",
     "newAgent",
   ])
     $(id).disabled = busy || adding || $(id).dataset.readonly === "true";
@@ -1843,6 +1868,7 @@ function show(id) {
   if (from === "add") {
     $("newName").value = $("link").value = $("pasteContent").value = "";
     $("local").value = "";
+    $("newHours").value = "0";
     $("newVia").setAttribute("aria-checked", "false");
   }
   if (from === "apps") {
@@ -1981,6 +2007,7 @@ async function downloadProfile(action, data, id) {
         : changed?.nodes;
     message = changed ? "已更新 · " + count + " 个节点" : "订阅已更新";
   } else message = action === "add" ? "已添加并使用配置" : "配置已更新";
+  if (changed?.skipped?.length) message += "，已跳过 " + changed.skipped.join("、");
   if (action === "add" || id === next.active) {
     latencies.clear();
     catalog = null;
@@ -2058,6 +2085,7 @@ async function update(action, data) {
         "rollback",
         "sample",
         "remove",
+        "restore-settings",
         "restart",
       ].includes(action)
     ) {
@@ -2088,6 +2116,8 @@ async function update(action, data) {
       choose: state.running ? "已切换选择" : "已保存，启动时生效",
       unfix: "已恢复自动选择",
     }[action];
+    if (action === "add" && activeProfile()?.skipped?.length)
+      message += "，已跳过 " + activeProfile().skipped.join("、");
     if (page === "overview") rates();
   } catch (err) {
     if (read && (ticket !== statusId || id !== generation)) return false;

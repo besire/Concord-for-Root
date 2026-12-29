@@ -1,5 +1,7 @@
 //! HTTPS subscriptions and user-requested site checks. All TLS errors are
 //! translated at the boundary. Host names and URLs can contain private data.
+mod schedule;
+
 use crate::{
     MAX_INPUT,
     http::{self, Response, Socket},

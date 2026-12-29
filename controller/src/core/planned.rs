@@ -55,7 +55,7 @@ fn restored(group: &GroupSpec, expected: &str, actual: &Selector) -> bool {
         "url-test" => actual.fixed.as_deref() == Some(expected),
         "fallback" | "smart" => {
             actual.fixed.as_deref() == Some(expected)
-                || (actual.fixed.as_deref() == Some("") && group.members.contains(&actual.now))
+                || (actual.fixed.as_deref() == Some("") && actual.members().contains(&actual.now))
         }
         _ => false,
     }
@@ -100,6 +100,9 @@ impl Controller {
                 return Some(json!({"name":name,"balanced":true}));
             }
             let Some(next) = planned(group, &picks) else {
+                if group.dynamic && group.kind == "select" {
+                    return Some(json!({"name":name}));
+                }
                 return Some(json!({"name":name,"automatic":true}));
             };
             preferred |= group.kind != "select";

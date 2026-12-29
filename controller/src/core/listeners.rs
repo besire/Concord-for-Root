@@ -10,7 +10,6 @@ use anyhow::{Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
 
 pub(super) const EGRESS: &str = "CFR-DNS-EGRESS";
-const DIRECT_DOH: &str = "https://223.5.5.5/dns-query";
 
 fn dns_overlay(ctl: &Controller, doc: &mut Value, target: &Target) -> Result<()> {
     let layout = config::layout(doc)?;
@@ -27,7 +26,10 @@ fn dns_overlay(ctl: &Controller, doc: &mut Value, target: &Target) -> Result<()>
         })
         .filter_map(|n| n["name"].as_str())
         .collect();
-    ensure!(!names.is_empty(), "设备 DNS 需要代理节点");
+    let proxy_group = |g: &config::GroupSpec| {
+        (g.dynamic || !g.members.is_empty())
+            && g.members.iter().all(|m| names.contains(&m.as_str()))
+    };
     ensure!(
         !nodes
             .iter()
@@ -49,7 +51,7 @@ fn dns_overlay(ctl: &Controller, doc: &mut Value, target: &Target) -> Result<()>
             break;
         };
         // Follow a pure proxy group directly so automatic and manual changes take effect.
-        if !g.members.is_empty() && g.members.iter().all(|m| names.contains(&m.as_str())) {
+        if proxy_group(g) {
             break;
         }
         let Some(next) = picks
@@ -62,13 +64,26 @@ fn dns_overlay(ctl: &Controller, doc: &mut Value, target: &Target) -> Result<()>
         };
         key = next;
     }
-    let valid = names.contains(&key)
-        || layout.groups.iter().any(|g| {
-            g.name == key
-                && !g.members.is_empty()
-                && g.members.iter().all(|m| names.contains(&m.as_str()))
-        });
-    let via = if valid { key } else { names[0] };
+    let via = if names.contains(&key)
+        || layout
+            .groups
+            .iter()
+            .any(|g| g.name == key && proxy_group(g))
+    {
+        key
+    } else {
+        names
+            .first()
+            .copied()
+            .or_else(|| {
+                layout
+                    .groups
+                    .iter()
+                    .find(|g| g.dynamic)
+                    .map(|g| g.name.as_str())
+            })
+            .ok_or_else(|| anyhow!("设备 DNS 需要代理节点"))?
+    };
     // Keep the initial choice first. Live changes of mixed groups can switch
     // this selector without closing listeners or reloading all providers.
     let mut exits = vec![via.to_owned()];
@@ -77,11 +92,7 @@ fn dns_overlay(ctl: &Controller, doc: &mut Value, target: &Target) -> Result<()>
         layout
             .groups
             .iter()
-            .filter(|g| {
-                g.name != via
-                    && !g.members.is_empty()
-                    && g.members.iter().all(|m| names.contains(&m.as_str()))
-            })
+            .filter(|g| g.name != via && proxy_group(g))
             .map(|g| g.name.clone()),
     );
     doc["proxies"]
@@ -96,7 +107,14 @@ fn dns_overlay(ctl: &Controller, doc: &mut Value, target: &Target) -> Result<()>
     for (name, addr) in [("CFR-DNS4", "127.0.0.1"), ("CFR-DNS6", "::1")] {
         doc["listeners"].as_array_mut().unwrap().push(json!({"name":name,"type":"tproxy","listen":addr,"port":target.resolver_port(),"udp":true,"proxy":"CFR-DNS"}));
     }
-    let mut policy = json!({"+.cn":[DIRECT_DOH]});
+    let direct = &ctl.opts.doh_domestic;
+    let remote: Vec<_> = ctl
+        .opts
+        .doh_foreign
+        .iter()
+        .map(|url| format!("{url}#{EGRESS}"))
+        .collect();
+    let mut policy = json!({"+.cn":direct});
     let cn = &doc["rule-providers"]["cn"];
     if cn["behavior"] == "domain"
         && cn["format"] == "mrs"
@@ -107,12 +125,12 @@ fn dns_overlay(ctl: &Controller, doc: &mut Value, target: &Target) -> Result<()>
         })
         && layout.rules.iter().any(|r| r == "RULE-SET,cn,DIRECT")
     {
-        policy["rule-set:cn"] = json!([DIRECT_DOH]);
+        policy["rule-set:cn"] = json!(direct);
     }
     doc["dns"] = json!({"enable":true,"ipv6":true,"enhanced-mode":"redir-host",
         "use-hosts":true,"use-system-hosts":false,"respect-rules":false,
-        "default-nameserver":[DIRECT_DOH],"proxy-server-nameserver":[DIRECT_DOH],
-        "nameserver":["https://1.1.1.1/dns-query#CFR-DNS-EGRESS"],"nameserver-policy":policy});
+        "default-nameserver":direct,"proxy-server-nameserver":direct,
+        "nameserver":remote,"nameserver-policy":policy});
     doc["hosts"] = json!(target.filter.host_map()?);
     Ok(())
 }
@@ -184,7 +202,7 @@ mod tests {
     #[test]
     fn dual_dns_is_local_and_bootstraps_independently() -> Result<()> {
         let dir = TestDir::new();
-        let ctl = Controller::new(dir.store.clone(), dir.store.path("bin/ctl"));
+        let mut ctl = Controller::new(dir.store.clone(), dir.store.path("bin/ctl"));
         let target = Target {
             dns: "device".into(),
             ipv6: true,
@@ -195,7 +213,37 @@ mod tests {
         assert_eq!(d["listeners"].as_array().unwrap().len(), 3);
         assert_eq!(d["listeners"][1]["listen"], "127.0.0.1");
         assert_eq!(d["listeners"][2]["listen"], "::1");
-        assert_eq!(d["dns"]["proxy-server-nameserver"][0], DIRECT_DOH);
+        assert_eq!(
+            d["dns"]["proxy-server-nameserver"],
+            json!(ctl.opts.doh_domestic)
+        );
+        assert_eq!(
+            d["dns"]["nameserver"],
+            json!([
+                "https://1.1.1.1/dns-query#CFR-DNS-EGRESS",
+                "https://8.8.8.8/dns-query#CFR-DNS-EGRESS"
+            ])
+        );
+        ctl.opts.doh_domestic = vec!["https://192.0.2.1/dns".into()];
+        ctl.opts.doh_foreign = vec!["https://[2001:db8::1]/dns".into()];
+        let custom = config::decode(&ctl.overlay(bytes, &target)?)?;
+        assert_eq!(
+            custom["dns"]["default-nameserver"],
+            json!(ctl.opts.doh_domestic)
+        );
+        assert_eq!(
+            custom["dns"]["nameserver-policy"]["+.cn"],
+            json!(ctl.opts.doh_domestic)
+        );
+        assert_eq!(
+            custom["dns"]["nameserver"][0],
+            "https://[2001:db8::1]/dns#CFR-DNS-EGRESS"
+        );
+        assert!(
+            config::decode(&ctl.overlay(bytes, &Target::default())?)?
+                .get("dns")
+                .is_none()
+        );
         assert_eq!(d["proxy-groups"][1]["proxies"][0], "A");
         assert!(d["dns"]["listen"].is_null());
         Ok(())

@@ -13,7 +13,7 @@ pub use library::{
     Runtime, command, configured_mode, default_target, describe_profiles, migrate_before_use,
     primary_group, recover_library, rule_page, with_mode,
 };
-pub(crate) use library::{active_id, command_with, mode_of, saved_choices};
+pub(crate) use library::{active_id, command_with, due_subscriptions, mode_of, saved_choices};
 pub use metadata::{DataPlan, read_quota};
 pub(crate) use profile::layout;
 pub use profile::{GroupSpec, Layout, common_rules, profile, read_layout, valid_name};

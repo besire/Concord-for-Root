@@ -128,9 +128,9 @@ def main():
         ctl(
             "import",
             encoded("proxy-providers: {a: {}}\n" + nodes),
-            error="此配置需要外部 provider，请导入包含节点和规则的内联配置",
+            error="代理提供者名称无效或类型不是 http",
         )
-        print("PASS wrapped YAML preserves identity and provider rejection")
+        print("PASS wrapped YAML preserves identity and invalid provider rejection")
 
 
 if __name__ == "__main__":

@@ -96,6 +96,7 @@ impl Controller {
     ) -> u8 {
         #[cfg(target_os = "android")]
         self.watch_routes();
+        self.schedule_updates();
         let mut last = None;
         let mut fds = [
             poll(signals.fd(), libc::POLLIN),
