@@ -176,7 +176,10 @@ def test(d):
         request(other, False, False)
         access()
         run("reload")
-        # A mere firewall mark cannot be considered proof of delivery.
+        # Keep the priority occupied so the route watcher cannot repair the loss
+        # before inspect and the egress checks.
+        busy = ("pref", "9000", "lookup", "main")
+        execute("ip", "-4", "rule", "add", *busy)
         execute("ip", "-4", "rule", "del", "pref", "9000", "lookup", "17892")
         blocked(selected, ports=(32001,))
         run("inspect", fail=True)
@@ -184,6 +187,7 @@ def test(d):
         blocked(selected, True)
         request(other, False, False)
         assert run("status")["protection"]["blocked"]
+        execute("ip", "-4", "rule", "del", *busy)
         assert not run("restore")["protection"]["blocked"]
         request(selected, True, True)
         print(
