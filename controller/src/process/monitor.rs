@@ -260,7 +260,18 @@ fn check_routes(
     let repaired = match network::read_session(store)? {
         Some(mut s) if s.ready || lost.is_some() => {
             *lost = None;
-            if s.ready && network::verify_policy(&s, run).is_ok() {
+            let intact = s.ready && network::verify_policy(&s, run).is_ok();
+            if let Some(tether) = &mut s.target.tether {
+                let next = network::tether_state(run)?;
+                if *tether != next {
+                    *tether = next;
+                    if intact {
+                        network::replace_users(&s.id, &s.target, run)?;
+                        store.save_json(network::CAPTURE_FILE, &s)?;
+                    }
+                }
+            }
+            if intact {
                 return guard;
             }
             *lost = Some(s.target.clone());
@@ -381,22 +392,25 @@ mod tests {
                 package: "a.app".into(),
                 uid: 10001,
             }],
+            tether: Some(Default::default()),
             ipv6: false,
             dns: String::new(),
             ..Target::default()
         };
         let stale = Session {
             target,
+            offload: None,
             batch: true,
             id: "deadbeef".into(),
             boot: "01234567-89ab-cdef-0123-456789abcdef".into(),
-            count: 6,
+            count: 7,
             ready: true,
         };
         dir.store.save_json(CAPTURE_FILE, &stale)?;
         dir.store.save(INTERRUPTED, b"old")?;
 
         let installed = RefCell::new(false);
+        let downstream = std::cell::Cell::new("");
         let chains = RefCell::new(Vec::<String>::new());
         let hooks = RefCell::new(Vec::<String>::new());
         let run = |tool: &str, args: &[&str]| -> Result<String, RunError> {
@@ -420,6 +434,9 @@ mod tests {
                             }
                         }
                         Ok(String::new())
+                    } else if body.contains("-F CFR_") && !body.contains("-X ") {
+                        assert!(body.contains("_T -i ap0 -j CFR_"));
+                        Ok(String::new())
                     } else {
                         Err(RunError::with_output(
                             "iptables-restore: chain does not exist",
@@ -442,6 +459,7 @@ mod tests {
                     if *installed.borrow() {
                         out.push_str("9000:\tfrom all fwmark 0x6000000/0xf000000 lookup 17892\n");
                     }
+                    out.push_str(downstream.get());
                     Ok(out)
                 }
                 ("ip", ["-4", "route", "show", "table", "all"]) => Ok(String::new()),
@@ -471,7 +489,11 @@ mod tests {
         assert_ne!(fresh.id, "deadbeef");
         assert!(!dir.store.exists(INTERRUPTED));
         assert!(!check_routes(&ctl, &mut None, &run)?);
-        assert_eq!(read_session(&dir.store)?.unwrap().id, fresh.id);
+        downstream.set("21000: from all iif ap0 lookup wlan0\n");
+        assert!(!check_routes(&ctl, &mut None, &run)?);
+        let updated = read_session(&dir.store)?.unwrap();
+        assert_eq!(updated.id, fresh.id);
+        assert_eq!(updated.target.tether.unwrap().interfaces, ["ap0"]);
         Ok(())
     }
 }

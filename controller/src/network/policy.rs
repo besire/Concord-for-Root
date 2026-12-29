@@ -81,7 +81,11 @@ impl OwnerTable {
 
     fn users(self, id: &str, target: &Target) -> Operation {
         let source = format!("CFR_{id}_U");
-        let head = format!("*{}\n-F {source}\n", self.tab);
+        let tether = format!("CFR_{id}_T");
+        let mut head = format!("*{}\n-F {source}\n", self.tab);
+        if target.tether.is_some() {
+            head.push_str(&format!("-F {tether}\n"));
+        }
         let mut body = head.clone();
         let output = format!("CFR_{id}_O");
         let jump = if target.users.is_empty() {
@@ -101,6 +105,18 @@ impl OwnerTable {
                 base + 10000,
                 base + 19999
             ));
+        }
+        if let Some(shared) = &target.tether {
+            let v6 = self.tool == V6.tool;
+            for net in local_networks(v6) {
+                body.push_str(&format!("-A {tether} -d {net} -j RETURN\n"));
+            }
+            for ip in shared.local.iter().filter(|ip| ip.is_ipv6() == v6) {
+                body.push_str(&format!("-A {tether} -d {ip} -j RETURN\n"));
+            }
+            for interface in &shared.interfaces {
+                body.push_str(&format!("-A {tether} -i {interface} -j CFR_{id}_I\n"));
+            }
         }
         body.push_str("COMMIT\n");
         Operation {
@@ -141,7 +157,7 @@ impl Target {
     }
 }
 
-/// One --noflush transaction per table. Only the UID selectors change;
+/// One --noflush transaction per table. Only UID and interface selectors change;
 /// listeners, routes, and unrelated traffic stay untouched.
 pub fn replace_users(id: &str, target: &Target, run: &NetRun<'_>) -> Result<()> {
     ensure!(valid_id(id) && target.valid(), "接管参数无效");
@@ -200,6 +216,9 @@ fn family_policy(
     let clear = format!("{prefix}_L");
     for chain in [&out, &input, &format!("{prefix}_U"), &clear] {
         ops.push(mangle.firewall("-N", chain, ""));
+    }
+    if t.tether.is_some() {
+        ops.push(mangle.firewall("-N", &format!("{prefix}_T"), ""));
     }
     const CORE: &str = "-m owner --uid-owner 0 --gid-owner 3005 -j RETURN";
     const FREE: &str = "-m mark --mark 0x0/0xf000000";
@@ -264,11 +283,15 @@ fn family_policy(
         "PREROUTING",
         &format!("-i lo -m mark --mark {MARK} -j {input}"),
     ));
+    if t.tether.is_some() {
+        ops.push(mangle.firewall("-I", "PREROUTING", &format!("-j {prefix}_T")));
+    }
     // Clear only our bits before Android copies the mark to a reply socket.
+    let ingress = if t.tether.is_some() { "" } else { "-i lo " };
     ops.push(mangle.firewall(
         "-I",
         "INPUT",
-        &format!("-i lo -m mark --mark {MARK} -j {clear}"),
+        &format!("{ingress}-m mark --mark {MARK} -j {clear}"),
     ));
     // -I prepends each rule. DNS must run before the data selector.
     if data {

@@ -60,6 +60,8 @@ pub fn system_run(name: &str, args: &[&str]) -> Result<String, RunError> {
             rules.as_bytes()
         }
         ("settings", ["get", "global", "private_dns_mode"])
+        | ("settings", [_, "global", "tether_offload_disabled", ..])
+        | ("device_config", [_, "connectivity", "override_tether_enable_bpf_offload", ..])
         | ("cmd" | "ip" | "iptables" | "ip6tables", _) => {
             command.args(args);
             &[][..]

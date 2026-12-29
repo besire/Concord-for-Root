@@ -79,6 +79,7 @@ function planKey(plan) {
   return JSON.stringify([
     plan.network,
     !!plan.ipv6,
+    !!plan.tether,
     !!plan.protect,
     plan.enabled,
     plan.mode,
@@ -519,6 +520,13 @@ function paintNetwork() {
     press(b, draft.network === b.dataset.network);
   $("dnsForm").hidden = $("ipv6Form").hidden = local;
   $("useIPv6").setAttribute("aria-checked", String(!!draft.ipv6));
+  $("tether").setAttribute("aria-checked", String(!!draft.tether));
+  txt(
+    "tetherNote",
+    "代理热点、USB 和蓝牙共享设备。访问本机和私网直连，明文 53 仅随设备 DNS 接管。异常阻断不覆盖共享设备。" +
+      (draft.ipv6 ? "" : "客户端 IPv6 数据直连。") +
+      "启用时关闭共享加速，停止后恢复。更改后请重开热点。",
+  );
   $("protect").setAttribute("aria-checked", String(!!draft.protect));
   $("protect").disabled = local || busy;
   $("protectDetails").hidden = !draft.protect;
@@ -555,6 +563,12 @@ $("useIPv6").onclick = () => {
   if (busy) return;
   if (draft.ipv6) delete draft.ipv6;
   else draft.ipv6 = true;
+  paintNetwork();
+};
+$("tether").onclick = () => {
+  if (busy) return;
+  if (draft.tether) delete draft.tether;
+  else draft.tether = true;
   paintNetwork();
 };
 $("protect").onclick = () => {
@@ -1522,7 +1536,7 @@ function paint() {
   }
   $("stopRecovery").disabled = busy;
   $("toggle").disabled = busy;
-  for (const id of ["dns", "dohDomestic", "dohForeign", "useAccess", "useIPv6"]) $(id).disabled = busy;
+  for (const id of ["dns", "dohDomestic", "dohForeign", "useAccess", "useIPv6", "tether"]) $(id).disabled = busy;
   const adding = transfer?.action === "add" && transfer.view === generation;
   for (const id of [
     "fetchBtn",

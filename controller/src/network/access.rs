@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::net::IpAddr;
 
 use anyhow::{Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
@@ -25,6 +26,8 @@ pub struct AccessPlan {
     #[serde(default, skip_serializing_if = "is_false")]
     pub ipv6: bool,
     #[serde(default, skip_serializing_if = "is_false")]
+    pub tether: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
     pub protect: bool,
     #[serde(default)]
     pub enabled: bool,
@@ -39,6 +42,12 @@ pub struct AccessPlan {
 pub struct Identity {
     pub package: String,
     pub uid: u32,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Tether {
+    pub interfaces: Vec<String>,
+    pub local: Vec<IpAddr>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -56,6 +65,8 @@ pub struct Target {
     pub apps: Vec<Identity>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub missing: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tether: Option<Tether>,
     #[serde(skip_serializing_if = "is_false")]
     pub ipv6: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -130,6 +141,7 @@ impl Target {
         self.users.is_empty()
             && self.apps.is_empty()
             && self.missing.is_empty()
+            && self.tether.is_none()
             && self.dns.is_empty()
     }
 
@@ -141,6 +153,11 @@ impl Target {
             && matches!(self.dns.as_str(), "" | "device")
             && !self.is_empty()
             && self.users.iter().all(|&u| u <= (u32::MAX - 19999) / 100000)
+            && self
+                .tether
+                .iter()
+                .flat_map(|t| &t.interfaces)
+                .all(|name| valid_interface(name))
             && (self.apps.is_empty() || valid_apps(&self.apps))
             && self.filter.check().is_ok()
     }
@@ -148,6 +165,7 @@ impl Target {
     pub fn same_listeners(&self, other: &Self) -> bool {
         self.dns == other.dns
             && self.ipv6 == other.ipv6
+            && self.tether.is_some() == other.tether.is_some()
             && self.filter == other.filter
             && self.proxy_port() == other.proxy_port()
             && self.resolver_port() == other.resolver_port()
@@ -158,6 +176,7 @@ impl Target {
             && self.users == other.users
             && self.apps == other.apps
             && self.missing == other.missing
+            && self.tether == other.tether
     }
 
     pub fn check(&self, run: &NetRun<'_>) -> Result<()> {
@@ -178,7 +197,7 @@ impl Target {
 fn access_field(name: &str, value: &Value) -> bool {
     match name {
         "network" | "mode" | "dns" => value.is_string(),
-        "enabled" | "protect" | "ipv6" => value.is_boolean(),
+        "enabled" | "protect" | "ipv6" | "tether" => value.is_boolean(),
         "allow" | "deny" => value
             .as_array()
             .is_some_and(|items| items.iter().all(|item| item.is_string() || item.is_null())),
@@ -190,7 +209,7 @@ fn access_field(name: &str, value: &Value) -> bool {
 pub fn parse_access(data: &[u8]) -> Result<AccessPlan> {
     const ERROR: &str = "应用访问控制设置不完整";
     const FIELDS: &[&str] = &[
-        "filter", "network", "ipv6", "protect", "enabled", "mode", "allow", "deny", "dns",
+        "filter", "network", "ipv6", "tether", "protect", "enabled", "mode", "allow", "deny", "dns",
     ];
     // The access command has a strict schema, while an older capture journal
     // tolerates unrecognized fields inside its snapshot of the same filter.
@@ -379,6 +398,45 @@ pub fn list_apps(run: &NetRun<'_>) -> Result<Value> {
     Ok(json!({"apps": apps}))
 }
 
+fn valid_interface(name: &str) -> bool {
+    !name.is_empty()
+        && name != "lo"
+        && name.len() < libc::IFNAMSIZ
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+}
+
+// netd's modifyTetheredNetwork installs this rule for both address families.
+pub fn tether_state(run: &NetRun<'_>) -> Result<Tether> {
+    let rules = run("ip", &["-4", "rule", "show"])?;
+    let mut interfaces = Vec::new();
+    for line in rules.lines() {
+        if let ["21000:", "from", "all", "iif", name, "lookup", _] =
+            line.split_whitespace().collect::<Vec<_>>().as_slice()
+            && valid_interface(name)
+        {
+            interfaces.push((*name).to_owned());
+        }
+    }
+    interfaces.sort_unstable();
+    interfaces.dedup();
+    // Android GKI does not include xt_addrtype. Exempt the phone's own
+    // addresses, including public IPv6, before passing clients to TPROXY.
+    let local = run("ip", &["-o", "addr", "show"])?
+        .lines()
+        .filter_map(|line| {
+            line.split_whitespace()
+                .nth(3)?
+                .split('/')
+                .next()?
+                .parse()
+                .ok()
+        })
+        .collect();
+    Ok(Tether { interfaces, local })
+}
+
 impl AccessPlan {
     pub fn resolve(&self, run: &NetRun<'_>, tproxy: u16, dns: u16) -> Result<Target> {
         if self.network == "loopback" {
@@ -407,7 +465,7 @@ impl AccessPlan {
         if include {
             users.clear();
         }
-        if include && selected.is_empty() && self.dns != "device" {
+        if include && selected.is_empty() && self.dns != "device" && !self.tether {
             return Ok(Target::default());
         }
         Ok(Target {
@@ -415,6 +473,7 @@ impl AccessPlan {
             users,
             apps,
             missing,
+            tether: self.tether.then(|| tether_state(run)).transpose()?,
             ipv6: self.ipv6,
             dns: if self.dns == "device" {
                 self.dns.clone()

@@ -7,6 +7,28 @@ fn parse(plan: &AccessPlan) -> anyhow::Result<AccessPlan> {
     parse_access(&serde_json::to_vec(plan)?)
 }
 
+#[test]
+fn tether_uses_only_netd_downstreams() {
+    let rules = "21000: from all iif ap0 lookup wlan0
+                 21000: from all iif ap0 lookup rmnet0
+                 21000: from all iif rndis0 lookup 1023
+                 21000: from all iif bt-pan lookup wlan0
+                 21000: from all iif wlan+ lookup 1023
+                 21000: from all iif lo lookup 1023
+                 22000: from all iif wlan0 lookup 1023
+                 21000: from all iif wlan0 unreachable";
+    let state = tether_state(&|_, args| {
+        Ok(if args[0] == "-4" {
+            rules.into()
+        } else {
+            "2: wlan0 inet6 2001:db8::5/64 scope global".into()
+        })
+    })
+    .unwrap();
+    assert_eq!(state.interfaces, ["ap0", "bt-pan", "rndis0"]);
+    assert_eq!(state.local[0].to_string(), "2001:db8::5");
+}
+
 // network_test.go: TestAccessPlan
 #[test]
 fn access_plan() {

@@ -132,7 +132,6 @@ def require_private_network(peer=False):
 
 def system_tools(d):
     # ip and iptables are Ubuntu user space, with the WSL kernel's real netfilter.
-    # Only the package manager response is a fixture.
     net = q.parent / "net"
     backend = os.environ.get("CFR_XTABLES", "legacy")
     assert backend in ("nft", "legacy")
@@ -204,6 +203,7 @@ def serve():
     for ip in ["2001:db8:20::2/64", "fd00:20::2/64"]:
         execute("ip", "-6", "addr", "add", ip, "dev", "peer", "nodad")
     execute("ip", "link", "set", "peer", "up")
+    execute("ip", "route", "add", "192.168.66.0/24", "via", "192.168.20.1")
     poll = selectors.DefaultSelector()
     broadcast = socket.socket(type=socket.SOCK_DGRAM)
     broadcast.bind(("0.0.0.0", 32002))
@@ -817,6 +817,82 @@ def check_local_priority(run):
 direct_nodes = nodes + "proxy-groups: [{name: PROXY, type: select, proxies: [DIRECT, A]}]\n"
 
 
+def tether_test(d, runtime, save_plan, plan, snapshot):
+    run, _, _, _, home, _, _ = runtime
+    for tool in ("settings", "device_config"):
+        script = d / "system/bin" / tool
+        script.write_text(
+            """#!/bin/sh
+case "$1" in
+  get) if [ -f /run/$3 ]; then read value < /run/$3; echo "$value"; else echo null; fi ;;
+  put) echo "$4" > /run/$3 ;;
+  delete) /bin/rm -f /run/$3 ;;
+esac
+"""
+        )
+        script.chmod(0o755)
+    hw = d / "run/tether_offload_disabled"
+    bpf = d / "run/override_tether_enable_bpf_offload"
+    hw.write_text("0\n")
+    Path("/proc/sys/net/ipv4/ip_forward").write_text("1")
+    with sp.Popen(
+        ["unshare", "--net", "sh", "-c", "echo ready; read finish"],
+        stdin=sp.PIPE,
+        stdout=sp.PIPE,
+    ) as client:
+        assert client.stdout.readline() == b"ready\n"
+        ns = ["nsenter", "-t", str(client.pid), "-n"]
+        execute("ip", "link", "add", "ap0", "type", "veth", "peer", "name", "client0")
+        execute("ip", "link", "set", "client0", "netns", str(client.pid))
+        execute("ip", "addr", "add", "192.168.66.1/24", "dev", "ap0")
+        execute("ip", "link", "set", "ap0", "addrgenmode", "none")
+        execute("ip", "link", "set", "ap0", "up")
+        execute(*ns, "ip", "addr", "add", "192.168.66.2/24", "dev", "client0")
+        execute(*ns, "ip", "link", "set", "client0", "up")
+        execute(*ns, "ip", "route", "add", "default", "via", "192.168.66.1")
+
+        def probe(code):
+            sp.run(
+                [*ns, sys.executable, "-B", "-c", "from network_test import request, socket; " + code],
+                cwd=ROOT / "tools",
+                check=True,
+                timeout=12,
+            )
+
+        initial = snapshot()
+        shared = {**plan, "tether": True}
+        save_plan(shared)
+        run("start")
+        assert hw.read_text() == "1\n" and bpf.read_text() == "false\n"
+        probe("request(0, False, False)")
+        rule = ["pref", "21000", "iif", "ap0", "lookup", "main"]
+        execute("ip", "-4", "rule", "add", *rule)
+        # QEMU 9 linux-user does not deliver RTM_NEWRULE to the Android guest.
+        run("inspect")
+        probe("request(0, True, True); request(0, False, False, '192.168.20.2')")
+        with socket.socket() as phone:
+            phone.settimeout(3)
+            phone.bind(("198.18.0.1", 0))
+            phone.listen()
+            probe(f"socket.create_connection({phone.getsockname()}, 3).close()")
+            conn, sender = phone.accept()
+            conn.close()
+            assert sender[0] == "192.168.66.2"
+        save_plan({**shared, "dns": "system"})
+        probe("request(0, True, False)")
+        save_plan(plan)
+        assert hw.read_text() == "0\n" and not bpf.exists()
+        execute("ip", "-4", "rule", "del", *rule)
+        save_plan(shared)
+        run("stop")
+        assert snapshot() == initial and hw.read_text() == "0\n" and not bpf.exists()
+        run("start")
+        crash_without_panel(home, "supervisor", snapshot, initial)
+        assert hw.read_text() == "0\n" and not bpf.exists()
+        run("stop")
+    print("PASS tether TCP/UDP, device DNS, local bypass, offload and crash cleanup")
+
+
 def test(d):
     with isolated(d, transparent=False) as (runtime, snapshot, v6, xt, xt6):
         run, send, launch, mod, home, prefix, env = runtime
@@ -1238,6 +1314,8 @@ def test(d):
         state = run("status")
         assert "capture" not in state and not state["running"] and not state["enabled"]
         print("PASS exact network restoration")
+        with without_extensions(d, "addrtype"):
+            tether_test(d, runtime, save_plan, plan, snapshot)
 
 
 if __name__ == "__main__":

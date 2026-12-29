@@ -219,7 +219,11 @@ def main_path(browser):
     assert "仅代理 2" in content(p, "accessBrief")
     click(p, "#tools [data-page=network]")
     assert p.locator("#useIPv6").get_attribute("aria-checked") == "false"
+    assert p.locator("#tether").get_attribute("aria-checked") == "false"
+    assert "IPv6 数据直连" in content(p, "tetherNote")
+    click(p, "#tether")
     click(p, "#useIPv6")
+    assert "IPv6 数据直连" not in content(p, "tetherNote")
     assert "IPv4 + IPv6" in content(p, "networkNote")
     click(p, "[data-network=loopback]")
     assert not p.locator("#useIPv6").is_visible()
@@ -236,6 +240,7 @@ def main_path(browser):
     assert "IPv4 + IPv6" in content(p, "networkBrief")
     click(p, "#tools [data-page=network]")
     assert p.locator("#useIPv6").get_attribute("aria-checked") == "true"
+    assert p.locator("#tether").get_attribute("aria-checked") == "true"
     click(p, "#useIPv6")
     click(p, "#useIPv6")
     assert p.locator("#save").is_hidden()

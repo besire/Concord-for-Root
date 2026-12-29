@@ -13,7 +13,9 @@ mod runner;
 #[cfg(test)]
 mod tests;
 
-pub use access::{ACCESS_FILE, AccessPlan, Identity, Target, list_apps, parse_access, read_access};
+pub use access::{
+    ACCESS_FILE, AccessPlan, Identity, Target, list_apps, parse_access, read_access, tether_state,
+};
 pub use filters::{Bypass, domain_name};
 pub use inspect::{Hits, counters, inspect_traffic, verify_policy};
 pub use journal::{

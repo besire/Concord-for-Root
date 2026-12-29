@@ -51,10 +51,10 @@ impl OwnerTable {
             if op.tool == self.restore() {
                 let mut lines = op.args[0].lines();
                 if lines.next().and_then(|s| s.strip_prefix('*')) == Some(self.tab) {
-                    // The new chain is already empty. Omit the UID flush.
+                    // Newly created selector chains are already empty.
                     rows.extend(
                         lines
-                            .skip(1)
+                            .skip_while(|line| line.starts_with("-F "))
                             .take_while(|line| *line != "COMMIT")
                             .map(String::from),
                     );
