@@ -10,6 +10,8 @@ use super::{NetRun, Target};
 pub(super) const MARK: &str = "0x6000000/0xf000000";
 pub(super) const PRIORITY: &str = "9000";
 pub(super) const TABLE: &str = "17892";
+pub const FAKE_IP: &str = "198.19.0.0/16";
+const CORE: &str = "-m owner --uid-owner 0 --gid-owner 3005 -j RETURN";
 
 #[derive(Debug, Clone)]
 pub(super) struct Operation {
@@ -92,6 +94,17 @@ impl OwnerTable {
             head.push_str(&format!("-F {tether}\n"));
         }
         let mut body = head.clone();
+        // netd also hands synthetic answers to system UIDs. They must reach
+        // the core even when the physical interface or protocol is bypassed.
+        if target.dns == "fake-ip" && self.tool == V4.tool {
+            body.push_str(&format!("-A {source} {CORE}\n"));
+            for proto in ["tcp", "udp"] {
+                body.push_str(&format!(
+                    "-A {source} -d {FAKE_IP} -p {proto} -j MARK --set-xmark {MARK}\n"
+                ));
+            }
+            body.push_str(&format!("-A {source} -d {FAKE_IP} -j RETURN\n"));
+        }
         if self.tab == "filter" {
             // Let kernel-generated resets on lo pass before matching socket owners.
             body.push_str(&format!(
@@ -152,7 +165,7 @@ impl OwnerTable {
 
 impl Target {
     pub(super) fn tables(&self) -> &'static [OwnerTable] {
-        match (self.ipv6 || self.dns == "device", self.reject_ipv6) {
+        match (self.ipv6 || !self.dns.is_empty(), self.reject_ipv6) {
             (true, true) => &[V4, V6, FILTER6],
             (true, false) => &[V4, V6],
             (false, true) => &[V4, FILTER6],
@@ -161,7 +174,7 @@ impl Target {
     }
 
     pub(super) fn families(&self) -> &'static [&'static str] {
-        if self.ipv6 || self.dns == "device" {
+        if self.ipv6 || !self.dns.is_empty() {
             &["-4", "-6"]
         } else {
             &["-4"]
@@ -186,7 +199,7 @@ pub(super) fn policy(target: &Target, id: &str) -> Vec<Operation> {
     let mut ops = Vec::new();
     let mut output = Vec::new();
     family_policy(target, id, false, &mut ops, &mut output);
-    if target.ipv6 || target.dns == "device" {
+    if target.ipv6 || !target.dns.is_empty() {
         family_policy(target, id, true, &mut ops, &mut output);
     }
     if target.reject_ipv6 {
@@ -252,7 +265,7 @@ fn family_policy(
         (V4, "-4", "127.0.0.1", "0.0.0.0/0")
     };
     let data = !v6 || t.ipv6;
-    let device = t.dns == "device";
+    let device = !t.dns.is_empty();
     let prefix = format!("CFR_{id}");
     let out = format!("{prefix}_O");
     let input = format!("{prefix}_I");
@@ -264,7 +277,6 @@ fn family_policy(
     if t.tether.is_some() {
         ops.push(mangle.firewall("-N", &format!("{prefix}_T"), ""));
     }
-    const CORE: &str = "-m owner --uid-owner 0 --gid-owner 3005 -j RETURN";
     const FREE: &str = "-m mark --mark 0x0/0xf000000";
     ops.push(mangle.firewall("-A", &clear, "-j MARK --set-xmark 0x0/0xf000000"));
     if device {

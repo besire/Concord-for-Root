@@ -139,6 +139,12 @@ fn dns_overlay(ctl: &Controller, doc: &mut Value, target: &Target) -> Result<()>
         "use-hosts":true,"use-system-hosts":false,"respect-rules":false,
         "default-nameserver":direct,"proxy-server-nameserver":direct,
         "nameserver":nameservers,"nameserver-policy":policy});
+    if target.dns == "fake-ip" {
+        doc["dns"]["enhanced-mode"] = "fake-ip".into();
+        doc["dns"]["fake-ip-range"] = crate::network::FAKE_IP.into();
+        // Apps may retain an answer across a pause or a core restart.
+        doc["profile"]["store-fake-ip"] = true.into();
+    }
     doc["hosts"] = json!(target.filter.host_map()?);
     Ok(())
 }
@@ -152,7 +158,7 @@ impl Controller {
                 doc["ipv6"] = true.into();
                 doc["listeners"] = json!([{"name":"CFR-V6","type":"tproxy","listen":"::1","port":target.proxy_port(),"udp":true}]);
             }
-            if target.dns == "device" {
+            if !target.dns.is_empty() {
                 dns_overlay(self, doc, target)?;
             }
             // A domain-only private rule set cannot prove the SOCKS echo route.
@@ -171,7 +177,7 @@ impl Controller {
         if target.ipv6 {
             six.push(target.proxy_port());
         }
-        if target.dns == "device" {
+        if !target.dns.is_empty() {
             ports.push(target.resolver_port());
             six.push(target.resolver_port());
         }

@@ -78,7 +78,7 @@ impl Controller {
         // replaces the device DNS resolvers through the normal hot reload.
         if live
             && (mode == "direct") != (config::configured_mode(&old) == "direct")
-            && network::read_session(&self.store)?.is_some_and(|s| s.target.dns == "device")
+            && network::read_session(&self.store)?.is_some_and(|s| !s.target.dns.is_empty())
         {
             return self.replace_checked(&next, &old);
         }

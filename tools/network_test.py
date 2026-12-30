@@ -29,6 +29,7 @@ nodes = """proxies:
   - {name: B, type: socks5, server: 198.18.0.2, port: 31002, udp: true}
 """
 destination = b"\x01" + socket.inet_aton("198.18.0.2") + struct.pack("!H", 32001)
+domain = b"\x03\x11host-test.invalid" + struct.pack("!H", 32001)
 destination6 = (
     b"\x04"
     + socket.inet_pton(socket.AF_INET6, "2001:db8:20::2")
@@ -261,9 +262,9 @@ def serve():
                 assert version == 5 and 0 in conn.recv(n, socket.MSG_WAITALL)
                 conn.sendall(b"\x05\x00")
                 ver, cmd, rsv, kind = conn.recv(4, socket.MSG_WAITALL)
-                assert (ver, rsv) == (5, 0) and kind in (1, 4)
+                assert (ver, rsv) == (5, 0)
                 dest = bytes([kind]) + conn.recv(
-                    6 if kind == 1 else 18, socket.MSG_WAITALL
+                    {1: 6, 3: len(domain) - 1, 4: 18}[kind], socket.MSG_WAITALL
                 )
                 conn.sendall(
                     b"\x05\x00\x00\x01"
@@ -271,7 +272,7 @@ def serve():
                     + struct.pack("!H", 31003)
                 )
                 if cmd == 1:
-                    assert dest in (destination, destination6)
+                    assert dest in (destination, destination6, domain), dest
                     conn.sendall(b"node-B/" + conn.recv(12, socket.MSG_WAITALL))
                     conn.close()
                 else:
@@ -339,6 +340,7 @@ def start_peer():
     for ip in ["2001:db8:20::1/64", "fd00:20::1/64"]:
         execute("ip", "-6", "addr", "add", ip, "dev", "app0", "nodad")
     execute("ip", "link", "set", "app0", "up")
+    execute("ip", "route", "add", "198.19.0.0/16", "dev", "app0")
     for n, name in [(21, "wlan0"), (22, "rmnet_data0"), (23, "tun0")]:
         v = f"peer{n}"
         execute("ip", "link", "add", name, "type", "veth", "peer", "name", v)
@@ -457,6 +459,8 @@ def exchange(
                 and answer[12 : len(query)] == query[12:]
             ), answer.hex()
             path = socket.inet_ntoa(answer[-4:])
+            if path.startswith("198.19."):
+                assert int.from_bytes(answer[-10:-6], "big") == 1
         else:
             message = b"concord-echo"
             s.sendall(message)
@@ -903,7 +907,7 @@ fi
 
         def probe(code):
             sp.run(
-                [*ns, sys.executable, "-B", "-c", "from network_test import request, socket; " + code],
+                [*ns, sys.executable, "-B", "-c", "from network_test import exchange, request, socket; " + code],
                 cwd=ROOT / "tools",
                 check=True,
                 timeout=12,
@@ -935,6 +939,9 @@ fi
             conn.close()
             assert sender[0] == "192.168.66.2"
         # Keep ap0 and its netd rule live while the phone joins and leaves Home.
+        save_plan({**shared, "enabled": False, "dns": "fake-ip"})
+        check_fake = "assert exchange(0, socket.SOCK_DGRAM, 53, hosts=True)[0].startswith('198.19.')"
+        probe(check_fake)
         address = ["192.0.2.42/32", "dev", "wlan0"]
         for retry in (False, True):
             if retry:
@@ -966,6 +973,7 @@ fi
             wait_until(lambda: not (home / "paused").exists())
             assert hw.read_text() == "1\n" and bpf.read_text() == "false\n"
             probe("request(0, True, True)")
+            probe(check_fake)
         print("PASS Wi-Fi pause restores tether offload and leaving resumes capture")
         save_plan({**shared, "dns": "system"})
         probe("request(0, True, False)")
@@ -1213,6 +1221,21 @@ def test(d):
                 == "B"
             )
             assert run("groups")["order"] == ["PROXY", "GLOBAL"]
+            fake = {**plan, "enabled": False, "dns": "fake-ip", "rejectIpv6": True}
+            save_plan(fake)
+            ip, _ = exchange(0, socket.SOCK_DGRAM, 53, hosts=True)
+            assert ip.startswith("198.19."), ip
+            reject6(selected)
+            for uid in (0, selected):
+                assert exchange(uid, socket.SOCK_STREAM, 32001, ip, node=True)[0] == "node-B"
+            # UDP needs a real address at the SOCKS relay. Keep the original
+            # fake answer while giving the offline core a local hosts record.
+            save_plan({**fake, "filter": {"hosts": "198.18.0.2 host-test.invalid"}})
+            for uid in (0, selected):
+                assert exchange(uid, socket.SOCK_DGRAM, 32001, ip, node=True)[0] == "node-B"
+            assert run("inspect")["capture"]["dns"] == "fake-ip"
+            save_plan(plan)
+            print("PASS fake-ip TTL, system and app TCP/UDP through SOCKS across reload")
             send("choose", json.dumps({"group": "bad", "name": "A"}), fail=True)
             assert send("mode", "direct")["mode"] == "direct"
             request(selected, True, True)

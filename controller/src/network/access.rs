@@ -157,7 +157,8 @@ impl Target {
             && dns >= 1024
             && proxy != dns
             && !(self.ipv6 && self.reject_ipv6)
-            && matches!(self.dns.as_str(), "" | "device")
+            && matches!(self.dns.as_str(), "" | "device" | "fake-ip")
+            && (self.dns != "fake-ip" || !self.users.is_empty() && self.apps.is_empty())
             && !self.is_empty()
             && self.users.iter().all(|&u| u <= (u32::MAX - 19999) / 100000)
             && self
@@ -281,8 +282,12 @@ pub fn parse_access(data: &[u8]) -> Result<AccessPlan> {
         plan.dns = "system".into();
     }
     ensure!(
-        matches!(plan.dns.as_str(), "system" | "device"),
-        "请选择系统 DNS 或设备 DNS"
+        matches!(plan.dns.as_str(), "system" | "device" | "fake-ip"),
+        "请选择系统 DNS、设备 DNS 或 fake-ip"
+    );
+    ensure!(
+        plan.dns != "fake-ip" || plan.network == "apps" && !plan.enabled,
+        "fake-ip 仅适用于代理全部应用，请先关闭应用名单"
     );
     for list in [&mut plan.allow, &mut plan.deny] {
         ensure!(list.len() <= 10000, "应用名单过长");
@@ -504,7 +509,8 @@ impl AccessPlan {
         if include {
             users.clear();
         }
-        if include && selected.is_empty() && self.dns != "device" && !self.tether {
+        let resolver = if self.dns == "system" { "" } else { &self.dns };
+        if include && selected.is_empty() && resolver.is_empty() && !self.tether {
             return Ok(Target::default());
         }
         Ok(Target {
@@ -515,11 +521,7 @@ impl AccessPlan {
             tether: self.tether.then(|| tether_state(run)).transpose()?,
             ipv6: self.ipv6,
             reject_ipv6: self.reject_ipv6,
-            dns: if self.dns == "device" {
-                self.dns.clone()
-            } else {
-                String::new()
-            },
+            dns: resolver.into(),
             proxy_port: if tproxy == DEFAULT_TPROXY { 0 } else { tproxy },
             resolver_port: if dns == DEFAULT_DNS { 0 } else { dns },
         })

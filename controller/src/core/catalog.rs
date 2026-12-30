@@ -162,7 +162,7 @@ impl Controller {
     }
 
     pub(crate) fn sync_choice(&self) -> Result<()> {
-        if crate::network::read_access(&self.store)?.dns == "device" {
+        if crate::network::read_access(&self.store)?.dns != "system" {
             let entry = match self.current_mode()?.as_str() {
                 "direct" => return Ok(()),
                 "global" => "GLOBAL".to_string(),

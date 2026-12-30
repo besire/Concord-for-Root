@@ -21,7 +21,7 @@ pub use inspect::{Hits, counters, inspect_traffic, verify_policy};
 pub use journal::{
     CAPTURE_FILE, Session, attach, boot_id, detach, detach_current, new_session, read_session,
 };
-pub use policy::{preflight, replace_users};
+pub use policy::{FAKE_IP, preflight, replace_users};
 pub use protection::{
     NEXT_PROTECTION, PROTECTION_FILE, commit_protection, describe_protection, has_protection,
     prepare_protection, purge_stale_protection, release_guard, release_protection,

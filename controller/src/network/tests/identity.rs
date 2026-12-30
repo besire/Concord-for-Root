@@ -24,6 +24,25 @@ fn ipv6_rejection_is_only_the_new_install_default() -> anyhow::Result<()> {
 }
 
 #[test]
+fn fake_ip_requires_all_apps() -> anyhow::Result<()> {
+    let dir = crate::store::TestDir::new();
+    let mut plan = read_access(&dir.store)?;
+    plan.dns = "fake-ip".into();
+    let target = parse(&plan)?.resolve(&|_, _| Ok(String::new()), 17892, 11053)?;
+    assert_eq!(target.dns, "fake-ip");
+    assert!(target.valid());
+    plan.enabled = true;
+    for mode in ["include", "exclude"] {
+        plan.mode = mode.into();
+        assert!(parse(&plan).is_err());
+    }
+    plan.enabled = false;
+    plan.network = "loopback".into();
+    assert!(parse(&plan).is_err());
+    Ok(())
+}
+
+#[test]
 fn tether_uses_only_netd_downstreams() {
     let rules = "21000: from all iif ap0 lookup wlan0
                  21000: from all iif ap0 lookup rmnet0

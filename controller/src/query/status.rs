@@ -120,7 +120,7 @@ impl Controller {
             Err(e) => out["networkFault"] = e.to_string().into(),
         }
         self.describe_network(&mut out);
-        if out["capture"]["dns"] == "device" {
+        if matches!(out["capture"]["dns"].as_str(), Some("device" | "fake-ip")) {
             out["dnsNote"] = "绕过代理 ≠ 绕过 DNS。私人 DNS 与应用加密 DNS 可绕过 53 接管。".into();
         }
         if out["tunActive"] == true {

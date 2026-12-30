@@ -178,7 +178,7 @@ const mockKSU = (() => {
       !paused && live && access.network === "apps" && (!include || count || access.dns === "device")
         ? {
             ...(include ? { count } : { users: [0], excluded: count }),
-            dns: access.dns === "device" ? "device" : "",
+            dns: access.dns === "system" ? "" : access.dns,
             ipv6: access.ipv6,
             rejectIpv6: access.rejectIpv6,
           }

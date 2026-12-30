@@ -94,7 +94,7 @@ function planKey(plan) {
   ]);
 }
 function dohChanges() {
-  if (page !== "network" || draft.dns !== "device" || draft.network !== "apps") return;
+  if (page !== "network" || draft.dns === "system" || draft.network !== "apps") return;
   const changes = {};
   for (const key of ["dohDomestic", "dohForeign"]) {
     const urls = $(key).value.split("\n").map((s) => s.trim()).filter(Boolean);
@@ -536,7 +536,7 @@ function paintNetwork() {
   $("tether").setAttribute("aria-checked", String(!!draft.tether));
   txt(
     "tetherNote",
-    "代理热点、USB 和蓝牙共享设备。访问本机和私网直连，明文 53 仅随设备 DNS 接管。异常阻断不覆盖共享设备。" +
+    "代理热点、USB 和蓝牙共享设备。访问本机和私网直连，明文 53 随设备 DNS 或 fake-ip 接管。异常阻断不覆盖共享设备。" +
       (draft.ipv6 ? "" : "客户端 IPv6 数据直连。") +
       "启用时关闭共享加速，停止后恢复。更改后请重开热点。",
   );
@@ -561,7 +561,7 @@ function paintNetwork() {
     (draft.ipv6 ? "应用 IPv6 与 IPv4 共用名单。" :
       draft.rejectIpv6 ? "立即拒绝所选应用的公网 IPv6，让支持回退的应用改用 IPv4。仅支持 IPv6 的服务将不可用。" :
       draft.protect ? "异常阻断将拦截白名单的公网 IPv6 TCP 和 UDP。" : "未接管的 IPv6 数据将直连。") +
-      (draft.dns === "device" ? "设备 DNS 独立接管双栈 53。" : "DNS 使用系统设置。"),
+      (draft.dns === "system" ? "DNS 使用系统设置。" : "DNS 独立接管双栈 53。"),
   );
   txt(
     "networkNote",
@@ -643,6 +643,11 @@ for (const b of $all("[data-network]"))
         ]);
     }
     draft.network = b.dataset.network;
+    if (draft.network === "loopback" && draft.dns === "fake-ip") {
+      $("dns").value = draft.dns = "system";
+      manager.paintDNS();
+      notice("仅本机代理已切换为系统 DNS");
+    }
     paintNetwork();
   };
 for (const key of ["dohDomestic", "dohForeign"]) $(key).oninput = editHeader;
@@ -655,6 +660,10 @@ $("dns").oninput = () => {
 const listKey = () => (draft.mode === "include" ? "allow" : "deny");
 function paintApps() {
   const on = draft.enabled;
+  if (on && draft.dns === "fake-ip") {
+    draft.dns = "device";
+    notice("启用应用名单后，fake-ip 已切换为设备 DNS");
+  }
   $("useAccess").setAttribute("aria-checked", String(on));
   $("appsProtection").hidden = !draft.protect;
   txt(
@@ -1693,7 +1702,7 @@ function paint() {
       : "透明代理 · " +
           familiesOf(p) +
           (p.rejectIpv6 ? " · 拒绝 IPv6" : "") +
-          (p.dns === "device" ? " · 设备 DNS" : " · 系统 DNS") +
+          (p.dns === "fake-ip" ? " · fake-ip" : p.dns === "device" ? " · 设备 DNS" : " · 系统 DNS") +
           (p.protect ? " · 异常阻断" : ""),
   );
   txt("firstNetworkLabel", $("networkBrief").textContent);

@@ -493,19 +493,22 @@ const manager = (() => {
 
   function paintDNS() {
     const p = draft || currentPlan();
-    const device = p.dns === "device";
+    const device = p.dns !== "system";
     $("extraDNS").hidden = !device;
     const mode = { off: "已关闭", opportunistic: "自动", hostname: "指定主机" };
     txt("resolverStatus", "Android 私人 DNS · " + (mode[state.privateDns] || "未知") +
       (state.tunActive ? " · 检测到活动 tun，VPN 分流可能受影响" : ""));
-    txt("dnsNote", device
+    txt("dnsNote", p.dns === "fake-ip"
+      ? "全机明文 53 返回临时地址，核心按原域名分流。系统进程和应用发往假地址的连接都会进入核心。开启应用名单会切回设备 DNS。"
+      : device
       ? "绕过代理 ≠ 绕过 DNS。全机双栈明文 TCP/UDP 53 经核心加密解析，含系统代查、路由器与绕过名单。私人 DNS 和应用加密 DNS 仍可绕过。企业内网请优先使用系统 DNS。"
       : p.protect ? "保留系统解析。异常阻断会拦截白名单应用直发公网的 53 请求。"
       : "保留系统解析。域名嗅探仅能补救部分连接。");
     for (const b of $all("[data-dns]")) {
       press(b, b.dataset.dns === (p.dns || "system"));
-      b.disabled = busy;
+      b.disabled = busy || (b.dataset.dns === "fake-ip" && p.enabled);
     }
+    if (p.enabled) $("dnsNote").textContent += " 仅代理全部应用时可选 fake-ip。";
   }
   function paintFilters() {
     const locked = !!draft.protect || busy;

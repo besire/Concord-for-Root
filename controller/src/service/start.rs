@@ -112,7 +112,7 @@ impl Controller {
             if started.is_some() && !next.is_empty() {
                 // The new process already loaded the validated listeners.
                 network::preflight(next, writer.run)?;
-                if next.dns == "device" {
+                if !next.dns.is_empty() {
                     self.sync_choice()?;
                 }
                 writer.attach(&mut network::new_session(next.clone())?)

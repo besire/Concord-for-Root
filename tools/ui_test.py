@@ -219,6 +219,7 @@ def main_path(browser):
     visible(p, "tools")
     assert "仅代理 2" in content(p, "accessBrief")
     click(p, "#tools [data-page=network]")
+    assert p.locator("[data-dns=fake-ip]").is_disabled()
     assert p.locator("[data-ipv6=direct]").get_attribute("aria-pressed") == "true"
     assert p.locator("#tether").get_attribute("aria-checked") == "false"
     assert "IPv6 数据直连" in content(p, "tetherNote")
@@ -298,13 +299,18 @@ def first_run(browser):
     assert "IPv4 · " in content(p, "firstNetworkLabel")
     assert p.locator("#proxyNav").is_hidden()
     snap(p, "first-run")
+    click(p, "#firstNetwork")
+    click(p, "[data-dns=fake-ip]")
+    assert "临时地址" in content(p, "dnsNote")
+    click(p, "#save")
+    assert "fake-ip" in content(p, "firstNetworkLabel")
     click(p, "#overview [data-page=apps]")
     visible(p, "appList")
     assert p.locator("#useAccess").get_attribute("aria-checked") == "false"
     click(p, ".appItem")
     assert p.locator("#useAccess").get_attribute("aria-checked") == "true"
-    click(p, "#backBtn")
-    button(p, "放弃更改")
+    click(p, "#save")
+    assert "设备 DNS" in content(p, "firstNetworkLabel")
     click(p, "#firstFile")
     visible(p, "fileBox")
     back(p)

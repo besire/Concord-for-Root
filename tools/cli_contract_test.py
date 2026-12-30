@@ -261,10 +261,14 @@ def access(ctl):
         ({"allow": None}, "应用访问控制设置不完整"),
         ({"deny": ["invalid"]}, "名单中有无效应用，请重新选择"),
         ({"deny": ["test.app"] * 10001}, "应用名单过长"),
-        ({"dns": "127.0.0.1"}, "请选择系统 DNS 或设备 DNS"),
+        ({"dns": "127.0.0.1"}, "请选择系统 DNS、设备 DNS 或 fake-ip"),
         (
             {"dns": "1.1.1.1", "filter": {"secondary": "1.1.1.1"}},
-            "请选择系统 DNS 或设备 DNS",
+            "请选择系统 DNS、设备 DNS 或 fake-ip",
+        ),
+        (
+            {"network": "apps", "dns": "fake-ip"},
+            "fake-ip 仅适用于代理全部应用，请先关闭应用名单",
         ),
         (
             {"filter": {"hosts": "192.0.2.1 CFR-PROBE.invalid"}},

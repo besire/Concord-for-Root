@@ -167,7 +167,7 @@ fn read_chain(s: &Session, run: &NetRun<'_>, marks: bool) -> Result<Hits> {
             }
         }
         let expected = if !v6 || s.target.ipv6 { 3 } else { 0 }
-            | if !marks && s.target.dns == "device" {
+            | if !marks && !s.target.dns.is_empty() {
                 12
             } else {
                 0
