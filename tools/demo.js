@@ -181,6 +181,7 @@ const mockKSU = (() => {
             ...(include ? { count } : { users: [0], excluded: count }),
             dns: access.dns === "device" ? "device" : "",
             ipv6: access.ipv6,
+            rejectIpv6: access.rejectIpv6,
           }
         : undefined;
     return {

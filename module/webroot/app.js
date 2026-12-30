@@ -79,6 +79,7 @@ function planKey(plan) {
   return JSON.stringify([
     plan.network,
     !!plan.ipv6,
+    !!plan.rejectIpv6,
     !!plan.tether,
     !!plan.protect,
     plan.wifiPause || [],
@@ -529,8 +530,9 @@ function paintNetwork() {
   $("wifiForm").hidden = local;
   $("wifiPause").disabled = $("addWifi").disabled = !!draft.protect || busy || loading;
   $("wifiConflict").hidden = !draft.protect;
-  $("dnsForm").hidden = $("ipv6Form").hidden = local;
-  $("useIPv6").setAttribute("aria-checked", String(!!draft.ipv6));
+  $("dnsForm").hidden = $("ipv6Form").hidden = $("tetherForm").hidden = local;
+  const ipv6 = draft.ipv6 ? "proxy" : draft.rejectIpv6 ? "reject" : "direct";
+  for (const b of $all("[data-ipv6]")) press(b, b.dataset.ipv6 === ipv6);
   $("tether").setAttribute("aria-checked", String(!!draft.tether));
   txt(
     "tetherNote",
@@ -557,6 +559,7 @@ function paintNetwork() {
   txt(
     "ipv6Note",
     (draft.ipv6 ? "应用 IPv6 与 IPv4 共用名单。" :
+      draft.rejectIpv6 ? "立即拒绝所选应用的公网 IPv6，让支持回退的应用改用 IPv4。仅支持 IPv6 的服务将不可用。" :
       draft.protect ? "异常阻断将拦截白名单的公网 IPv6 TCP 和 UDP。" : "未接管的 IPv6 数据将直连。") +
       (draft.dns === "device" ? "设备 DNS 独立接管双栈 53。" : "DNS 使用系统设置。"),
   );
@@ -606,12 +609,12 @@ $("addWifi").onclick = async () => {
     notice(err.message);
   }
 };
-$("useIPv6").onclick = () => {
-  if (busy) return;
-  if (draft.ipv6) delete draft.ipv6;
-  else draft.ipv6 = true;
-  paintNetwork();
-};
+for (const b of $all("[data-ipv6]"))
+  b.onclick = () => {
+    draft.ipv6 = b.dataset.ipv6 === "proxy";
+    draft.rejectIpv6 = b.dataset.ipv6 === "reject";
+    paintNetwork();
+  };
 $("tether").onclick = () => {
   if (busy) return;
   if (draft.tether) delete draft.tether;
@@ -1623,7 +1626,7 @@ function paint() {
   }
   $("stopRecovery").disabled = busy;
   $("toggle").disabled = busy;
-  for (const id of ["dns", "dohDomestic", "dohForeign", "useAccess", "useIPv6", "tether"]) $(id).disabled = busy;
+  for (const id of ["dns", "dohDomestic", "dohForeign", "useAccess", "tether"]) $(id).disabled = busy;
   const adding = transfer?.action === "add" && transfer.view === generation;
   for (const id of [
     "fetchBtn",
@@ -1641,7 +1644,7 @@ function paint() {
   $("fetchBtn").setAttribute("aria-busy", String(adding));
   if (!$("fetchBtn").dataset.demo)
     txt("fetchBtn", adding ? "正在下载并校验…" : "添加并使用");
-  for (const b of $all("[data-scope],[data-network],[data-source]"))
+  for (const b of $all("[data-scope],[data-network],[data-ipv6],[data-source]"))
     b.disabled = busy || (adding && b.hasAttribute("data-source"));
   if (page === "apps" && draft.protect) {
     $("useAccess").disabled = true;
@@ -1718,6 +1721,7 @@ function paint() {
       ? "仅本机代理"
       : "透明代理 · " +
           familiesOf(p) +
+          (p.rejectIpv6 ? " · 拒绝 IPv6" : "") +
           (p.dns === "device" ? " · 设备 DNS" : " · 系统 DNS") +
           (p.protect ? " · 异常阻断" : ""),
   );
@@ -1739,6 +1743,8 @@ function paint() {
             ? "已" + captureLabel(s.capture) + " · " +
               (guarded
                 ? "系统代查 DNS 和核心的直连规则仍可用。"
+                : s.capture.rejectIpv6
+                  ? "已拒绝公网 IPv6。"
                 : s.capture.ipv6
                   ? "系统解析保持原路径。"
                   : "IPv6 和系统解析保持原路径。")

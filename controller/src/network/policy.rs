@@ -69,6 +69,10 @@ const V6: OwnerTable = OwnerTable {
     tool: "ip6tables",
     tab: "mangle",
 };
+const FILTER6: OwnerTable = OwnerTable {
+    tool: "ip6tables",
+    tab: "filter",
+};
 
 impl OwnerTable {
     pub fn restore(self) -> &'static str {
@@ -83,10 +87,17 @@ impl OwnerTable {
         let source = format!("CFR_{id}_U");
         let tether = format!("CFR_{id}_T");
         let mut head = format!("*{}\n-F {source}\n", self.tab);
-        if target.tether.is_some() {
+        let shared = target.tether.as_ref().filter(|_| self.tab == "mangle");
+        if shared.is_some() {
             head.push_str(&format!("-F {tether}\n"));
         }
         let mut body = head.clone();
+        if self.tab == "filter" {
+            // Let kernel-generated resets on lo pass before matching socket owners.
+            body.push_str(&format!(
+                "-A {source} -o lo -j RETURN\n-A {source} -o tun+ -j RETURN\n"
+            ));
+        }
         let output = format!("CFR_{id}_O");
         let jump = if target.users.is_empty() {
             &output
@@ -106,7 +117,7 @@ impl OwnerTable {
                 base + 19999
             ));
         }
-        if let Some(shared) = &target.tether {
+        if let Some(shared) = shared {
             let v6 = self.tool == V6.tool;
             for net in local_networks(v6) {
                 body.push_str(&format!("-A {tether} -d {net} -j RETURN\n"));
@@ -141,10 +152,11 @@ impl OwnerTable {
 
 impl Target {
     pub(super) fn tables(&self) -> &'static [OwnerTable] {
-        if self.ipv6 || self.dns == "device" {
-            &[V4, V6]
-        } else {
-            &[V4]
+        match (self.ipv6 || self.dns == "device", self.reject_ipv6) {
+            (true, true) => &[V4, V6, FILTER6],
+            (true, false) => &[V4, V6],
+            (false, true) => &[V4, FILTER6],
+            (false, false) => &[V4],
         }
     }
 
@@ -177,6 +189,17 @@ pub(super) fn policy(target: &Target, id: &str) -> Vec<Operation> {
     if target.ipv6 || target.dns == "device" {
         family_policy(target, id, true, &mut ops, &mut output);
     }
+    if target.reject_ipv6 {
+        let users = format!("CFR_{id}_U");
+        let out = format!("CFR_{id}_O");
+        ops.push(FILTER6.firewall("-N", &users, ""));
+        ops.push(FILTER6.firewall("-N", &out, ""));
+        ops.push(FILTER6.users(id, target));
+        bypass(target, FILTER6, &out, &mut ops);
+        ops.push(FILTER6.firewall("-A", &out, "-p tcp -j REJECT --reject-with tcp-reset"));
+        ops.push(FILTER6.firewall("-A", &out, "-j REJECT --reject-with icmp6-port-unreachable"));
+        output.push(FILTER6.firewall("-I", "OUTPUT", &format!("-j {users}")));
+    }
     // OUTPUT is published last, after routes and both PREROUTING hooks.
     // Reverse teardown removes it before any of the dependencies.
     ops.extend(output);
@@ -192,6 +215,27 @@ fn route(family: &str, noun: &str, spec: &str) -> Operation {
         tool: "ip",
         args,
         undo,
+    }
+}
+
+fn bypass(t: &Target, table: OwnerTable, out: &str, ops: &mut Vec<Operation>) {
+    let v6 = table.tool == V6.tool;
+    for selector in t.filter.selectors(v6) {
+        ops.push(table.firewall("-A", out, &format!("{selector} -j RETURN")));
+    }
+    if t.filter.tcp_only {
+        ops.push(table.firewall("-A", out, "-p udp -j RETURN"));
+    } else {
+        if t.filter.skip_quic {
+            ops.push(table.firewall("-A", out, "-p udp --dport 443 -j RETURN"));
+        }
+        if t.filter.skip_ike {
+            ops.push(table.firewall("-A", out, "-p udp --dport 500 -j RETURN"));
+            ops.push(table.firewall("-A", out, "-p udp --dport 4500 -j RETURN"));
+        }
+    }
+    for net in local_networks(v6) {
+        ops.push(table.firewall("-A", out, &format!("-d {net} -j RETURN")));
     }
 }
 
@@ -241,23 +285,7 @@ fn family_policy(
     }
     ops.push(mangle.firewall("-A", &out, CORE));
     ops.push(mangle.firewall("-A", &out, "-o lo -j RETURN"));
-    for selector in t.filter.selectors(v6) {
-        ops.push(mangle.firewall("-A", &out, &format!("{selector} -j RETURN")));
-    }
-    if t.filter.tcp_only {
-        ops.push(mangle.firewall("-A", &out, "-p udp -j RETURN"));
-    } else {
-        if t.filter.skip_quic {
-            ops.push(mangle.firewall("-A", &out, "-p udp --dport 443 -j RETURN"));
-        }
-        if t.filter.skip_ike {
-            ops.push(mangle.firewall("-A", &out, "-p udp --dport 500 -j RETURN"));
-            ops.push(mangle.firewall("-A", &out, "-p udp --dport 4500 -j RETURN"));
-        }
-    }
-    for net in local_networks(v6) {
-        ops.push(mangle.firewall("-A", &out, &format!("-d {net} -j RETURN")));
-    }
+    bypass(t, mangle, &out, ops);
     if data {
         for proto in ["tcp", "udp"] {
             ops.push(mangle.firewall(

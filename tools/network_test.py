@@ -352,6 +352,24 @@ def start_peer():
     return child
 
 
+def reject6(uid):
+    for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+        os.seteuid(uid)
+        try:
+            s = socket.socket(socket.AF_INET6, kind)
+        finally:
+            os.seteuid(0)
+        with s:
+            s.settimeout(1)
+            try:
+                s.connect(("2001:db8:20::2", 32001))
+                s.sendall(b"reject")
+                s.recv(1)
+            except (ConnectionRefusedError, PermissionError):
+                continue
+            raise AssertionError(("unexpected IPv6 egress", uid, kind))
+
+
 def request6(uid, captured, dst="2001:db8:20::2", *, node=False, quiet=False):
     timings = {}
     for st in [socket.SOCK_STREAM, socket.SOCK_DGRAM]:
@@ -998,7 +1016,8 @@ def test(d):
         def save_plan(p, fail=False):
             return send("access", json.dumps(p), fail=fail)
 
-        assert send("import", direct_nodes)["access"]["network"] == "apps"
+        fresh = send("import", direct_nodes)["access"]
+        assert fresh["network"] == "apps" and fresh["rejectIpv6"]
         assert save_plan(plan)["access"] == plan
         request(selected, False, False)
         failure = run("start", fail=True)
@@ -1040,6 +1059,21 @@ def test(d):
             save_plan(direct)
             assert snapshot() == initial
         print("PASS device DNS without CT zones or addrtype")
+        reject = {**plan, "rejectIpv6": True}
+        save_plan({**reject, "ipv6": True}, fail=True)
+        if initial[-2]:  # ip6tables filter
+            assert save_plan(reject)["capture"]["rejectIpv6"]
+            reject6(selected)
+            request6(other, False)
+            request6(selected, False, "fd00:20::2")
+            request(selected, True, True)
+            save_plan({**reject, "allow": ["test.concord.control"]})
+            assert run("inspect")["capture"]["rejectIpv6"]
+            reject6(other)
+            request6(selected, False)
+            save_plan(direct)
+            assert snapshot() == initial
+            print("PASS immediate IPv6 rejection follows the UID list and preserves local traffic")
         request6(selected, False)
         dual = {**plan, "ipv6": True}
         if v6:

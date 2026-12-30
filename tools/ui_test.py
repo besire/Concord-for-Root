@@ -219,17 +219,19 @@ def main_path(browser):
     visible(p, "tools")
     assert "仅代理 2" in content(p, "accessBrief")
     click(p, "#tools [data-page=network]")
-    assert p.locator("#useIPv6").get_attribute("aria-checked") == "false"
+    assert p.locator("[data-ipv6=direct]").get_attribute("aria-pressed") == "true"
     assert p.locator("#tether").get_attribute("aria-checked") == "false"
     assert "IPv6 数据直连" in content(p, "tetherNote")
     click(p, "#tether")
-    click(p, "#useIPv6")
+    click(p, "[data-ipv6=reject]")
+    assert "改用 IPv4" in content(p, "ipv6Note")
+    click(p, "[data-ipv6=proxy]")
     assert "IPv6 数据直连" not in content(p, "tetherNote")
     assert "IPv4 + IPv6" in content(p, "networkNote")
     click(p, "[data-network=loopback]")
-    assert not p.locator("#useIPv6").is_visible()
+    assert not p.locator("#ipv6Form").is_visible()
     click(p, "[data-network=apps]")
-    assert p.locator("#useIPv6").get_attribute("aria-checked") == "true"
+    assert p.locator("[data-ipv6=proxy]").get_attribute("aria-pressed") == "true"
     click(p, '[data-dns="device"]')
     snap(p, "network-390")
     p.evaluate('window.failOnce="access"')
@@ -240,10 +242,10 @@ def main_path(browser):
     assert "设备 DNS" in content(p, "networkBrief")
     assert "IPv4 + IPv6" in content(p, "networkBrief")
     click(p, "#tools [data-page=network]")
-    assert p.locator("#useIPv6").get_attribute("aria-checked") == "true"
+    assert p.locator("[data-ipv6=proxy]").get_attribute("aria-pressed") == "true"
     assert p.locator("#tether").get_attribute("aria-checked") == "true"
-    click(p, "#useIPv6")
-    click(p, "#useIPv6")
+    click(p, "[data-ipv6=direct]")
+    click(p, "[data-ipv6=proxy]")
     assert p.locator("#save").is_hidden()
     click(p, "#backBtn")
     click(p, "#tools [data-page=diagnose]")

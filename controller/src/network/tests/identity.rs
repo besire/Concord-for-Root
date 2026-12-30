@@ -8,6 +8,22 @@ fn parse(plan: &AccessPlan) -> anyhow::Result<AccessPlan> {
 }
 
 #[test]
+fn ipv6_rejection_is_only_the_new_install_default() -> anyhow::Result<()> {
+    let dir = crate::store::TestDir::new();
+    let s = &dir.store;
+    let mut plan = read_access(s)?;
+    assert!(plan.reject_ipv6 && parse(&plan)?.reject_ipv6);
+    plan.ipv6 = true;
+    assert!(parse(&plan).is_err());
+    s.save(
+        ACCESS_FILE,
+        br#"{"network":"apps","mode":"exclude","allow":[],"deny":[]}"#,
+    )?;
+    assert!(!read_access(s)?.reject_ipv6);
+    Ok(())
+}
+
+#[test]
 fn tether_uses_only_netd_downstreams() {
     let rules = "21000: from all iif ap0 lookup wlan0
                  21000: from all iif ap0 lookup rmnet0

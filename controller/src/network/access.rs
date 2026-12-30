@@ -25,6 +25,8 @@ pub struct AccessPlan {
     pub network: String,
     #[serde(default, skip_serializing_if = "is_false")]
     pub ipv6: bool,
+    #[serde(default, rename = "rejectIpv6", skip_serializing_if = "is_false")]
+    pub reject_ipv6: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub tether: bool,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -71,6 +73,8 @@ pub struct Target {
     pub tether: Option<Tether>,
     #[serde(skip_serializing_if = "is_false")]
     pub ipv6: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub reject_ipv6: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub dns: String,
 }
@@ -152,6 +156,7 @@ impl Target {
         proxy >= 1024
             && dns >= 1024
             && proxy != dns
+            && !(self.ipv6 && self.reject_ipv6)
             && matches!(self.dns.as_str(), "" | "device")
             && !self.is_empty()
             && self.users.iter().all(|&u| u <= (u32::MAX - 19999) / 100000)
@@ -167,6 +172,7 @@ impl Target {
     pub fn same_listeners(&self, other: &Self) -> bool {
         self.dns == other.dns
             && self.ipv6 == other.ipv6
+            && self.reject_ipv6 == other.reject_ipv6
             && self.tether.is_some() == other.tether.is_some()
             && self.filter == other.filter
             && self.proxy_port() == other.proxy_port()
@@ -199,7 +205,7 @@ impl Target {
 fn access_field(name: &str, value: &Value) -> bool {
     match name {
         "network" | "mode" | "dns" => value.is_string(),
-        "enabled" | "protect" | "ipv6" | "tether" => value.is_boolean(),
+        "enabled" | "protect" | "ipv6" | "rejectIpv6" | "tether" => value.is_boolean(),
         "allow" | "deny" | "wifiPause" => value
             .as_array()
             .is_some_and(|items| items.iter().all(|item| item.is_string() || item.is_null())),
@@ -214,6 +220,7 @@ pub fn parse_access(data: &[u8]) -> Result<AccessPlan> {
         "filter",
         "network",
         "ipv6",
+        "rejectIpv6",
         "tether",
         "protect",
         "enabled",
@@ -252,6 +259,7 @@ pub fn parse_access(data: &[u8]) -> Result<AccessPlan> {
         ERROR
     );
     plan.filter.check()?;
+    ensure!(!(plan.ipv6 && plan.reject_ipv6), "IPv6 不能同时代理和拒绝");
     if plan.protect {
         ensure!(
             plan.wifi_pause.is_empty(),
@@ -298,6 +306,7 @@ pub fn read_access(store: &Store) -> Result<AccessPlan> {
         store.exists("enabled") || (store.exists("active.yaml") && !store.exists("profiles.json"));
     Ok(AccessPlan {
         network: if old { "loopback" } else { "apps" }.into(),
+        reject_ipv6: !old,
         mode: "exclude".into(),
         dns: "system".into(),
         ..AccessPlan::default()
@@ -505,6 +514,7 @@ impl AccessPlan {
             missing,
             tether: self.tether.then(|| tether_state(run)).transpose()?,
             ipv6: self.ipv6,
+            reject_ipv6: self.reject_ipv6,
             dns: if self.dns == "device" {
                 self.dns.clone()
             } else {
