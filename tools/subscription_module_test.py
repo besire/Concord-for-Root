@@ -37,11 +37,14 @@ def test(d):
         env["SSL_CERT_FILE"] = "/ca.pem"
         initial = snapshot()
         check_package(d, runtime)
+        home.rmdir()  # prepare() creates an empty data directory before the installer runs.
         installer(d, runtime)
         assert script(runtime, "service.sh") is None
         fresh = run("status")
         assert not any(fresh[key] for key in ("configured", "enabled", "running"))
         assert fresh["access"]["rejectIpv6"] and not fresh["access"].get("ipv6")
+        run("start", fail=True)
+        assert run("status")["firstStart"]
         link = json.dumps({"link": url + "/first", "name": "First"})
         server.profile = b"socks5://host:1080#OK\nss://broken"
         assert "第 2 行" in send("add", link, fail=True)["error"]
@@ -79,6 +82,7 @@ def test(d):
         with without_extensions(d, "addrtype", "CT"):
             try:
                 default = run("start")
+                assert "firstStart" not in default
                 capture = {"users": [0], "excluded": 0, "dns": "", "rejectIpv6": True}
                 assert default["running"] and default["capture"] == capture
                 reject6(selected)

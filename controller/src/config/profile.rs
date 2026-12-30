@@ -876,15 +876,16 @@ pub(super) fn skip_rule_files(doc: &mut Value) {
     if providers.is_empty() {
         doc.as_object_mut().unwrap().remove("rule-providers");
     }
-    let mentions = |part: &str| {
+    let mentions = |part: &str, nested: bool| {
         let Some((kind, rest)) = part.split_once(',') else {
             return false;
         };
         kind.trim().eq_ignore_ascii_case("RULE-SET")
             && missing.iter().any(|name| {
-                rest.trim_start()
-                    .strip_prefix(name)
-                    .is_some_and(|tail| tail.trim_start().starts_with([',', ')']))
+                rest.trim_start().strip_prefix(name).is_some_and(|tail| {
+                    let tail = tail.trim_start();
+                    tail.starts_with(',') || nested && tail.starts_with(')')
+                })
             })
     };
     let drop_missing = |rules: &mut Value| {
@@ -900,9 +901,9 @@ pub(super) fn skip_rule_files(doc: &mut Value) {
                 {
                     !text
                         .match_indices('(')
-                        .any(|(i, _)| mentions(&text[i + 1..]))
+                        .any(|(i, _)| mentions(&text[i + 1..], true))
                 } else {
-                    !mentions(text)
+                    !mentions(text, false)
                 }
             });
         }

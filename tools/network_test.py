@@ -878,12 +878,15 @@ esac
     bpf = d / "run/override_tether_enable_bpf_offload"
     hw.write_text("0\n")
     wifi = d / "run/home-wifi"
+    fail_wifi = d / "run/fail-wifi"
     dumpsys = d / "system/bin/dumpsys"
     dumpsys.write_text(
         """#!/bin/sh
 if [ -f /run/fail-wifi ]; then /bin/rm /run/fail-wifi; exit 1; fi
 if [ "$1" = wifi ] && [ -f /run/home-wifi ]; then
   echo 'mWifiInfo SSID: "Home", Supplicant state: COMPLETED'
+else
+  echo 'mWifiInfo SSID: <unknown ssid>, Supplicant state: DISCONNECTED'
 fi
 """
     )
@@ -939,7 +942,10 @@ fi
             conn.close()
             assert sender[0] == "192.168.66.2"
         # Keep ap0 and its netd rule live while the phone joins and leaves Home.
-        save_plan({**shared, "enabled": False, "dns": "fake-ip"})
+        save_plan({
+            **shared, "enabled": False, "dns": "fake-ip", "rejectIpv6": True,
+            "wifiOnly": True, "wifiPause": ["Office"],
+        })
         check_fake = "assert exchange(0, socket.SOCK_DGRAM, 53, hosts=True)[0].startswith('198.19.')"
         probe(check_fake)
         address = ["192.0.2.42/32", "dev", "wlan0"]
@@ -958,10 +964,11 @@ fi
             wait_until(lambda: (home / "paused").exists())
             paused = run("status")
             assert paused["wifiPaused"] and "capture" not in paused
-            assert snapshot()[0] == initial[0] and hw.read_text() == "0\n" and not bpf.exists()
+            tables = snapshot()
+            assert tables[0] == initial[0] and tables[7:] == initial[7:]
+            assert hw.read_text() == "0\n" and not bpf.exists()
             probe("request(0, False, False)")
             if not retry:
-                fail_wifi = d / "run/fail-wifi"
                 fail_wifi.touch()
                 extra = ["192.0.2.43/32", "dev", "wlan0"]
                 execute("ip", "addr", "add", *extra)
@@ -972,9 +979,25 @@ fi
             execute("ip", "addr", "del", *address)
             wait_until(lambda: not (home / "paused").exists())
             assert hw.read_text() == "1\n" and bpf.read_text() == "false\n"
+            assert run("inspect")["capture"]["rejectIpv6"]
             probe("request(0, True, True)")
             probe(check_fake)
-        print("PASS Wi-Fi pause restores tether offload and leaving resumes capture")
+        # Only the supervisor's read succeeds when Wi-Fi becomes ready during startup.
+        run("stop")
+        wifi.touch()
+        fail_wifi.touch()
+        run("start")
+        wait_until(lambda: (home / "paused").exists())
+        assert run("status")["wifiPaused"] and not journal.exists()
+        assert run("resume")["capture"]["rejectIpv6"]
+        run("pause")
+        wifi.unlink()
+        execute("ip", "addr", "add", *address)
+        time.sleep(2)
+        assert run("status")["paused"] and not journal.exists()
+        execute("ip", "addr", "del", *address)
+        run("resume")
+        print("PASS Wi-Fi pause restores tether offload and respects manual pause")
         save_plan({**shared, "dns": "system"})
         probe("request(0, True, False)")
         bpf.write_text("true\n")

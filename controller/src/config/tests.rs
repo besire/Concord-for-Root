@@ -779,6 +779,7 @@ fn backup_excludes_credentials_and_restores_named_rules() -> Result<()> {
         &json_bytes(&json!({"name":"Local","content":source("LocalNode")})),
     )?;
     data["profiles"] = json!([{"name":"Missing","rules":[]},{"name":"Local","rules":rules},{"name":"Personal","rules":rules}]);
+    store.save("first-start", b"")?;
     for (key, value) in [
         ("settings", json!({"timeout":-1})),
         ("access", json!({})),
@@ -806,7 +807,9 @@ fn backup_excludes_credentials_and_restores_named_rules() -> Result<()> {
     assert_eq!(crate::settings::Preferences::load(store)?.timeout, 2000);
     assert!(crate::network::read_access(store)?.allow.is_empty());
     assert_eq!(store.read("profiles.json")?, before);
+    assert!(store.exists("first-start"));
     let restored = ctl.run("restore-settings", json_bytes(&data).as_slice())?;
+    assert!(restored.get("firstStart").is_none());
     assert_eq!(restored["skippedProfiles"], json!(["Missing"]));
     assert_eq!(restored["settings"]["timeout"], 3100);
     assert_eq!(restored["wifiConfigured"], true);
@@ -890,5 +893,34 @@ sub-rules:
         json!(["updated.test"])
     );
     assert_eq!(active()?["rules"], loaded["rules"]);
+    f.run("sample", json!({}))?;
+    put("replacement.test")?;
+    f.run("rollback", json!({}))?;
+    assert_eq!(
+        active()?["rule-providers"]["本地(一)"]["payload"],
+        json!(["replacement.test"])
+    );
+    Ok(())
+}
+
+#[test]
+fn missing_rule_file_does_not_remove_a_different_provider() -> Result<()> {
+    let f = Fixture::new();
+    let profile = format!(
+        "{}
+rule-providers:
+  local: {{type: file, behavior: domain, path: list}}
+  local)other: {{type: inline, behavior: domain, payload: [test.example]}}
+rules:
+  - RULE-SET,local)other,REJECT
+  - RULE-SET,local,PROXY
+  - MATCH,DIRECT",
+        source("One")
+    );
+    f.run("add", json!({"content":profile}))?;
+    assert_eq!(
+        decode(&f.store().read("active.yaml")?)?["rules"],
+        json!(["RULE-SET,local)other,REJECT", "MATCH,DIRECT"])
+    );
     Ok(())
 }

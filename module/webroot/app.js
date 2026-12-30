@@ -1775,6 +1775,8 @@ function paint() {
   );
   if (s.capture?.missing?.length)
     $("hint").textContent += "白名单已跳过未安装的应用 " + s.capture.missing.join("、") + "。";
+  if (active?.ruleFiles?.some((f) => !f.loaded))
+    $("hint").textContent += "已跳过本地规则集，相关流量可能改走直连或代理。请在当前配置中补充文件。";
   $("hint").hidden = !$("hint").textContent;
   txt(
     "error",
@@ -2312,10 +2314,13 @@ for (const b of $all("[data-mode]"))
     update("mode", b.dataset.mode);
   };
 function startProxy() {
-  if (!state.firstStart || currentPlan().network === "loopback") return update("start");
+  const current = currentPlan();
+  if (!state.firstStart || current.network === "loopback" || activeProfile()?.sample ||
+      current.dns !== "system" || !current.rejectIpv6)
+    return update("start");
   const launch = async (recommended) => {
     const plan = {
-      ...currentPlan(),
+      ...current,
       dns: recommended ? "device" : "system",
       ipv6: false,
       rejectIpv6: recommended,

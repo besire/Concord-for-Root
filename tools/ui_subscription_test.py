@@ -281,6 +281,14 @@ def test_first_preview(browser):
     p.locator('#state:has-text("运行中")').wait_for()
     assert p.evaluate('state.access.dns === "system" && !state.access.rejectIpv6 && !state.access.ipv6')
     p.close()
+    p = open_page(browser, 390, "dark", "", DEMO + "#first-run")
+    click(p, "#firstPaste")
+    click(p, "#importText")
+    p.evaluate('update("access", JSON.stringify({...state.access, dns: "fake-ip"}))')
+    click(p, "#toggle")
+    p.locator('#state:has-text("运行中")').wait_for()
+    assert p.evaluate('state.access.dns === "fake-ip"')
+    p.close()
     print(
         "PASS first-run preview, offline picks in rule/global, direct mode and explicit start"
     )
