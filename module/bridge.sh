@@ -9,7 +9,7 @@ case "$1" in
     case "${2:-}" in ''|*[!0-9a-f]*) exit 2 ;; esac
     [ "${#2}" -eq 32 ] || exit 2
     exec "$ctl" "$1" "$2" ;;
-  add|sync|activate|remove|append|fetch|import|access|discard|choose|unfix|mode|delay|group-delay|preferences|restore-settings|edit|rules|override|disconnect) ;;
+  add|sync|activate|remove|append|fetch|import|access|discard|choose|unfix|mode|delay|group-delay|preferences|restore-settings|edit|rules|override|rule-file|disconnect) ;;
   *) exit 2 ;;
 esac
 case "${2:-}" in ''|*[!0-9a-f]*) exit 2 ;; esac

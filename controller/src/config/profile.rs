@@ -479,6 +479,8 @@ fn sanitize_rule_providers(
                     clean.insert("header".into(), sanitize_rule_header(header, &name)?);
                 }
             }
+            // Keep only the declaration in the private copy. Never accept its path or payload.
+            "file" => {}
             "inline" => {
                 let items = map
                     .get("payload")
@@ -748,7 +750,9 @@ pub(super) fn remove_nodes(doc: &mut Value, skipped: &mut Vec<String>) -> Result
 }
 
 pub fn profile(store: &Store, data: &[u8], sample: bool) -> Result<Vec<u8>> {
-    import_profile(store, data, sample, &mut Vec::new())
+    let mut source = import_profile(store, data, sample, &mut Vec::new())?;
+    skip_rule_files(&mut source.data);
+    source.encode()
 }
 
 pub(super) fn import_profile(
@@ -756,7 +760,7 @@ pub(super) fn import_profile(
     data: &[u8],
     sample: bool,
     skipped: &mut Vec<String>,
-) -> Result<Vec<u8>> {
+) -> Result<Document> {
     let mut source = if sample {
         Document::default()
     } else {
@@ -850,7 +854,65 @@ pub(super) fn import_profile(
     if !skipped.is_empty() {
         remove_nodes(&mut source.data, skipped)?;
     }
-    source.encode()
+    Ok(source)
+}
+
+// A missing operand changes the meaning of AND, OR and NOT. Drop the whole rule.
+pub(super) fn skip_rule_files(doc: &mut Value) {
+    let Some(providers) = doc.get_mut("rule-providers").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let mut missing = Vec::new();
+    providers.retain(|name, provider| {
+        if provider["type"] == "file" {
+            missing.push(name.clone());
+            return false;
+        }
+        true
+    });
+    if missing.is_empty() {
+        return;
+    }
+    if providers.is_empty() {
+        doc.as_object_mut().unwrap().remove("rule-providers");
+    }
+    let mentions = |part: &str| {
+        let Some((kind, rest)) = part.split_once(',') else {
+            return false;
+        };
+        kind.trim().eq_ignore_ascii_case("RULE-SET")
+            && missing.iter().any(|name| {
+                rest.trim_start()
+                    .strip_prefix(name)
+                    .is_some_and(|tail| tail.trim_start().starts_with([',', ')']))
+            })
+    };
+    let drop_missing = |rules: &mut Value| {
+        if let Some(lines) = rules.as_array_mut() {
+            lines.retain(|line| {
+                let Some(text) = line.as_str() else {
+                    return true;
+                };
+                let kind = text.split(',').next().unwrap().trim();
+                if ["AND", "OR", "NOT", "SUB-RULE"]
+                    .iter()
+                    .any(|k| kind.eq_ignore_ascii_case(k))
+                {
+                    !text
+                        .match_indices('(')
+                        .any(|(i, _)| mentions(&text[i + 1..]))
+                } else {
+                    !mentions(text)
+                }
+            });
+        }
+    };
+    drop_missing(&mut doc["rules"]);
+    if let Some(groups) = doc.get_mut("sub-rules").and_then(Value::as_object_mut) {
+        for rules in groups.values_mut() {
+            drop_missing(rules);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -904,7 +966,7 @@ mod tests {
                 "代理提供者 a 的下载地址无效",
             ),
             (
-                "rule-providers: {a: {type: file, behavior: domain}}",
+                "rule-providers: {a: {type: other, behavior: domain}}",
                 "规则集 a 的类型暂不支持",
             ),
             (

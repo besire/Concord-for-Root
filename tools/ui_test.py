@@ -268,6 +268,13 @@ def main_path(browser):
     click(p, "#backBtn")
     assert p.locator(".flow").count() == 0
     nav(p, "config")
+    assert "已跳过本地规则集「自定义规则」" in content(p, "profiles")
+    click(p, ".profile:not(.active) .round")
+    button(p, "本地规则集")
+    with p.expect_file_chooser() as chooser:
+        button(p, "补充「自定义规则」")
+    chooser.value.set_files({"name":"rules.list","mimeType":"text/plain","buffer":b"example.net"})
+    p.locator('#profiles .selectionChange:has-text("已跳过本地规则集")').wait_for(state="hidden")
     click(p, ".profile:not(.active) .profilePick")
     nav(p, "proxy")
     assert "节点选择" in content(p, "groupTabs") and "影音" in content(p, "groupTabs")
@@ -975,8 +982,26 @@ def wifi_pause(browser):
     assert name not in p.evaluate("JSON.stringify(state)")
     click(p, "#homeControls [data-action=suspend]")
     assert content(p, "state") == "运行中"
+    nav(p, "tools")
+    click(p, "#tools [data-page=network]")
+    click(p, "[data-wifi=only]")
+    assert "蜂窝网络直连" in content(p, "wifiHint")
+    click(p, "#save")
+    nav(p, "overview")
+    click(p, "#homeControls [data-action=restart]")
+    button(p, "重启")
+    assert content(p, "state") == "运行中"
+    nav(p, "tools")
+    click(p, "#tools [data-page=network]")
+    assert p.locator("[data-wifi=only]").get_attribute("aria-pressed") == "true"
+    p.fill("#wifiPause", "其他网络")
+    click(p, "#save")
+    nav(p, "overview")
+    click(p, "#homeControls [data-action=restart]")
+    button(p, "重启")
+    assert content(p, "state") == "因 Wi-Fi 名称已暂停"
     p.close()
-    print("PASS Wi-Fi list, conflict, private snapshot and manual resume")
+    print("PASS both Wi-Fi conditions, conflict, private snapshot and manual resume")
 
 
 def responsive(browser):

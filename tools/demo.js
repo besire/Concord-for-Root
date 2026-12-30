@@ -78,6 +78,7 @@ const mockKSU = (() => {
     {
       id: "local",
       name: "家庭网络",
+      ruleFiles: [{ name: "自定义规则", loaded: false }],
       remote: false,
       nodes: 3,
       updated: when - 92540,
@@ -130,7 +131,8 @@ const mockKSU = (() => {
     start = last - 5026000,
     up = 23592910,
     down = 756285301;
-  if (location.hash === "#first-run") {
+  let firstStart = location.hash === "#first-run";
+  if (firstStart) {
     live = access.enabled = false;
     active = "";
     access.deny = [];
@@ -185,6 +187,7 @@ const mockKSU = (() => {
         : undefined;
     return {
       configured: !!active,
+      firstStart,
       settings,
       paused,
       wifiPaused,
@@ -330,6 +333,7 @@ const mockKSU = (() => {
         "activate",
         "remove",
         "override",
+        "rule-file",
         "choose",
         "unfix",
         "access",
@@ -366,6 +370,11 @@ const mockKSU = (() => {
         { at: Math.floor(Date.now() / 1000), action, ok: true },
       ];
     if (["add", "activate", "sample"].includes(action)) rulesBack = null;
+    if (action === "rule-file") {
+      const { id, name } = JSON.parse(data);
+      const profile = profiles.find((p) => p.id === id);
+      profile.ruleFiles.find((f) => f.name === name).loaded = true;
+    }
     if (action === "override") {
       rulesBack = customRules.get(active) || [];
       customRules.set(active, JSON.parse(data).custom);
@@ -404,7 +413,8 @@ const mockKSU = (() => {
     if (action === "pause") paused = true;
     if (["restore", "resume", "start", "stop", "restart"].includes(action))
       paused = wifiPaused = ["start", "restart"].includes(action) &&
-        access.network === "apps" && !!access.wifiPause?.includes(wifi);
+        access.network === "apps" && !!access.wifiPause?.length &&
+        access.wifiPause.includes(wifi) !== !!access.wifiOnly;
     if (action === "disconnect") {
       const q = JSON.parse(data);
       if (q.all) closed = new Set(["1", "2", "3"]);
@@ -484,6 +494,7 @@ const mockKSU = (() => {
       groups[group].now = name;
       pickRevision++;
     }
+    if (action === "start") firstStart = false;
     if (action === "start" || action === "restart") {
       closed.clear();
       start = performance.now();

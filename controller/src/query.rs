@@ -149,6 +149,7 @@ impl Controller {
                 | "inspect"
                 | "preferences"
                 | "override"
+                | "rule-file"
                 | "disconnect"
                 | "flush-dns"
         ) {

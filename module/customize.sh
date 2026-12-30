@@ -10,7 +10,11 @@ for f in webroot/index.html webroot/ui.css webroot/app.js webroot/manager.js; do
   [ -s "$MODPATH/$f" ] || abort "缺少面板文件 $f"
 done
 runtime=/data/adb/concord_root/runtime
+[ -d /data/adb/concord_root ] || first_install=1
 mkdir -p "$runtime" || abort "无法创建运行目录"
+if [ "${first_install:-}" = 1 ]; then
+  : > /data/adb/concord_root/first-start
+fi
 set_perm /data/adb/concord_root 0 0 0700
 set_perm "$runtime" 0 0 0700
 for f in geoip.metadb GeoSite.dat; do

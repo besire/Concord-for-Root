@@ -83,6 +83,7 @@ function planKey(plan) {
     !!plan.tether,
     !!plan.protect,
     plan.wifiPause || [],
+    !!plan.wifiOnly,
     plan.enabled,
     plan.mode,
     [...plan.allow].sort(),
@@ -176,7 +177,7 @@ async function command(action, data, task = null) {
   if (data === undefined) out = await exec(action);
   else {
     const bytes = new TextEncoder().encode(data);
-    if (!bytes.length || bytes.length > (action === "add" ? 4198400 : 2097152))
+    if (!bytes.length || bytes.length > (["add", "rule-file"].includes(action) ? 4198400 : 2097152))
       throw Error("内容不能为空或超过 2 MiB");
     const id = randomID();
     try {
@@ -530,6 +531,13 @@ function paintNetwork() {
   $("wifiForm").hidden = local;
   $("wifiPause").disabled = $("addWifi").disabled = !!draft.protect || busy || loading;
   $("wifiConflict").hidden = !draft.protect;
+  for (const b of $all("[data-wifi]")) {
+    press(b, !!draft.wifiOnly === (b.dataset.wifi === "only"));
+    b.disabled = $("wifiPause").disabled;
+  }
+  txt("wifiHint", draft.wifiOnly
+    ? "仅在名单内的 Wi-Fi 接管，连上其他 Wi-Fi 时允许直连。移动数据仍按网络过滤中的“蜂窝网络直连”设置处理。"
+    : "连上名单内的 Wi-Fi 时允许直连，离开后自动恢复，核心保持运行。");
   $("dnsForm").hidden = $("ipv6Form").hidden = $("tetherForm").hidden = local;
   const ipv6 = draft.ipv6 ? "proxy" : draft.rejectIpv6 ? "reject" : "direct";
   for (const b of $all("[data-ipv6]")) press(b, b.dataset.ipv6 === ipv6);
@@ -591,6 +599,11 @@ async function loadWifi() {
     if (id === generation) notice(err.message);
   }
 }
+for (const b of $all("[data-wifi]"))
+  b.onclick = () => {
+    draft.wifiOnly = b.dataset.wifi === "only";
+    paintNetwork();
+  };
 $("wifiPause").oninput = () => {
   draft.wifiPause = $("wifiPause").value.split("\n").filter(Boolean);
   paintNetwork();
@@ -1234,6 +1247,23 @@ function selectionNote({ group, previous, now }) {
     (now ? "现用 " + displayName(now) : "由核心自动选择");
 }
 const activeProfile = () => state.profiles?.find((p) => p.id === state.active);
+function pickRuleFile(id, name) {
+  const input = $("ruleFile");
+  input.onchange = async () => {
+    const file = input.files[0];
+    input.value = "";
+    if (!file || busy) return;
+    if (/\.mrs$/i.test(file.name)) return notice("不支持二进制 MRS，请选择文本或 YAML");
+    if (file.size > 2097152) return notice("文件超过 2 MiB");
+    try {
+      const content = await file.text();
+      await update("rule-file", JSON.stringify({ id, name, content }));
+    } catch {
+      notice("无法读取文件");
+    }
+  };
+  input.click();
+}
 function paintConfig() {
   const list = $("profiles");
   list.replaceChildren();
@@ -1277,6 +1307,10 @@ function paintConfig() {
     if (p.updateHours) detail.append(make("small", "", "每 " + p.updateHours + " 小时更新"));
     if (p.skipped?.length)
       detail.append(make("small", "", "已跳过 " + p.skipped.join("、")));
+    const missing = p.ruleFiles?.filter((f) => !f.loaded).map((f) => f.name);
+    if (missing?.length)
+      detail.append(make("small", "selectionChange",
+        "已跳过本地规则集「" + missing.join("」、「") + "」，相关流量会继续匹配后面的规则。点更多可补充文件。"));
     if (active)
       for (const change of state.selectionChanges || [])
         detail.append(make("small", "selectionChange", selectionNote(change)));
@@ -1308,6 +1342,14 @@ function paintConfig() {
       const actions = [["编辑配置", () => manager.editProfile(p)]];
       if (p.skipped?.length)
         actions.push(["已跳过的节点", () => sheet("已跳过的节点", [p.skipped.join("、"), ["关闭"]])]);
+      if (p.ruleFiles?.length)
+        actions.push(["本地规则集", () => sheet("本地规则集", [
+          "选择文本或 YAML 文件后，相关规则会恢复到原来的位置。更新订阅时保留同名规则集。不支持二进制 MRS。",
+          ...p.ruleFiles.map((f) => [
+            (f.loaded ? "替换" : "补充") + "「" + f.name + "」",
+            () => pickRuleFile(p.id, f.name),
+          ]),
+        ])]);
       if (active) actions.push(["分流规则", () => navigate("rules")]);
       if (!active) actions.push(["使用这份配置", b.onclick]);
       if (p.remote && !transfer)
@@ -2155,7 +2197,7 @@ async function update(action, data) {
     success = false;
   try {
     if (action === "access" && state.wifiConfigured && page !== "network")
-      data = JSON.stringify({ ...draft, wifiPause: (await command("wifi-list")).names });
+      data = JSON.stringify({ ...JSON.parse(data), wifiPause: (await command("wifi-list")).names });
     const next = await command(action, data);
     if (read && (ticket !== statusId || id !== generation)) return false;
     // An external service transition invalidates a previous success toast
@@ -2202,6 +2244,7 @@ async function update(action, data) {
       "flush-dns": "核心已收到清除缓存请求",
       stop: "服务已停止",
       add: "已添加并使用配置",
+      "rule-file": "已保存文件并恢复对应的分流规则",
       activate: "已切换配置",
       rollback: "已恢复上次配置",
       remove: "配置已移除",
@@ -2268,13 +2311,30 @@ for (const b of $all("[data-mode]"))
       ]);
     update("mode", b.dataset.mode);
   };
+function startProxy() {
+  if (!state.firstStart || currentPlan().network === "loopback") return update("start");
+  const launch = async (recommended) => {
+    const plan = {
+      ...currentPlan(),
+      dns: recommended ? "device" : "system",
+      ipv6: false,
+      rejectIpv6: recommended,
+    };
+    if (await update("access", JSON.stringify(plan))) await update("start");
+  };
+  sheet("首次启动", [
+    "推荐使用设备 DNS 并拒绝所选应用的公网 IPv6，若保留系统 DNS 和 IPv6 直连，部分流量可能不经过代理。",
+    ["推荐", () => launch(true)],
+    ["保持系统设置", () => launch(false)],
+  ]);
+}
 $("toggle").onclick = () =>
   state.unavailable
     ? update("status")
     : !serviceInfo().stopped
       ? manager.serviceCommand("stop")
       : state.configured
-        ? update("start")
+        ? startProxy()
         : navigate("add");
 $("retryService").onclick = $("retryFromService").onclick = () => {
   if (state.unavailable) return update("status");

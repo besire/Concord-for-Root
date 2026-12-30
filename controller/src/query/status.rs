@@ -13,6 +13,9 @@ impl Controller {
             "supervised":supervised,"address":local(self.opts.ports.mixed).to_string(),
             "settings":self.opts,"paused":store.exists(PAUSED)&&supervised,
         });
+        if store.exists("first-start") {
+            out["firstStart"] = true.into();
+        }
         if supervised && store.read(PAUSED).is_ok_and(|reason| reason == WIFI_PAUSE) {
             out["wifiPaused"] = true.into();
         }

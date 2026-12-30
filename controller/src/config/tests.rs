@@ -736,7 +736,7 @@ fn backup_excludes_credentials_and_restores_named_rules() -> Result<()> {
     ctl.core = std::fs::canonicalize(
         std::env::var_os("CFR_TEST_CORE").unwrap_or_else(|| "../work/concord".into()),
     )?;
-    let access = json!({"network":"loopback","mode":"include","allow":["org.example.app"],"deny":[],"dns":"system","enabled":true,"tether":true,"rejectIpv6":true,"wifiPause":["家, 5G"]});
+    let access = json!({"network":"loopback","mode":"include","allow":["org.example.app"],"deny":[],"dns":"system","enabled":true,"tether":true,"rejectIpv6":true,"wifiPause":["家, 5G"],"wifiOnly":true});
     ctl.run("access", json_bytes(&access).as_slice())?;
     ctl.run("preferences", br#"{"timeout":3100}"#.as_slice())?;
     let sub =
@@ -816,5 +816,79 @@ fn backup_excludes_credentials_and_restores_named_rules() -> Result<()> {
     assert!(String::from_utf8(store.read("active.yaml")?)?.contains("site.test,DIRECT"));
     command(&ctl, "activate", &json_bytes(&json!({"id":page["id"]})))?;
     assert_eq!(rule_page(store, b"{}")?["custom"], rules);
+    Ok(())
+}
+
+#[test]
+fn local_rule_files_follow_subscription_and_keep_order() -> Result<()> {
+    let f = Fixture::new();
+    let link = "https://example.org/profile";
+    let profile = |node| {
+        format!(
+            r#"{}
+rule-providers:
+  本地(一): {{type: file, behavior: domain, path: /never/read.list, payload: [untrusted]}}
+  本地(一)2: {{type: inline, behavior: domain, payload: [example.org]}}
+rules:
+  - RULE-SET,本地(一)2,DIRECT
+  - RULE-SET,本地(一),PROXY
+  - AND,((NETWORK,TCP),(NOT,((RULE-SET,本地(一))))),REJECT
+  - SUB-RULE,(RULE-SET,本地(一)),test
+  - MATCH,DIRECT
+sub-rules:
+  test:
+    - OR,((RULE-SET,本地(一),no-resolve),(RULE-SET,本地(一)2)),PROXY
+    - MATCH,REJECT
+"#,
+            source(node)
+        )
+    };
+    f.reply(link, "", &profile("One"), "");
+    f.run("add", json!({"link":link}))?;
+    let state = f.public();
+    let id = &state["active"];
+    assert_eq!(
+        state["profiles"][0]["ruleFiles"],
+        json!([{"name":"本地(一)","loaded":false}])
+    );
+    let active = || decode(&f.store().read("active.yaml")?);
+    let skipped = active()?;
+    assert_eq!(
+        skipped["rules"],
+        json!(["RULE-SET,本地(一)2,DIRECT", "MATCH,DIRECT"])
+    );
+    assert!(skipped["rule-providers"]["本地(一)"].is_null());
+    assert_eq!(skipped["sub-rules"]["test"], json!(["MATCH,REJECT"]));
+    let put = |text| {
+        f.run(
+            "rule-file",
+            json!({"id":id,"name":"本地(一)","content":text}),
+        )
+    };
+    put("# comment\n+.local.test\n\nexample.test")?;
+    let loaded = active()?;
+    assert_eq!(loaded["rules"], decode(profile("One").as_bytes())?["rules"]);
+    assert_eq!(
+        loaded["sub-rules"],
+        decode(profile("One").as_bytes())?["sub-rules"]
+    );
+    assert_eq!(
+        loaded["rule-providers"]["本地(一)"],
+        json!({"type":"inline","behavior":"domain","payload":["+.local.test","example.test"]})
+    );
+    assert_eq!(f.public()["profiles"][0]["ruleFiles"][0]["loaded"], true);
+    put("payload:\n  - updated.test\n")?;
+    assert!(put("payload: []").is_err());
+    f.run("rollback", json!({}))?;
+    assert_eq!(active()?, loaded);
+    f.run("rollback", json!({}))?;
+    f.reply(link, "", &profile("Two"), "");
+    f.run("sync", json!({"id":id}))?;
+    assert_eq!(active()?["proxies"][0]["name"], "Two");
+    assert_eq!(
+        active()?["rule-providers"]["本地(一)"]["payload"],
+        json!(["updated.test"])
+    );
+    assert_eq!(active()?["rules"], loaded["rules"]);
     Ok(())
 }

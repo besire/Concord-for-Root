@@ -403,6 +403,7 @@
         <button class="tonal" id="rollback">
           <svg><use href="#refresh" /></svg>恢复上次配置
         </button>
+        <input id="ruleFile" type="file" hidden />
         <p id="profileNote">点选配置即可切换。更新失败时保留当前可用版本。</p>
       </section>
       <section id="add" hidden>
@@ -681,7 +682,7 @@
       <section hidden id="backup">
         <div class="surface form">
           <h2>备份设置</h2>
-          <p>导出模块设置、应用名单、自动暂停的 Wi-Fi 名称、每份配置的名称和本地规则。不含订阅地址、节点、密码和控制密钥。</p>
+          <p>导出模块设置、应用名单、Wi-Fi 名单及其生效条件、每份配置的名称和本地规则。不含订阅地址、节点、密码和控制密钥。</p>
           <p>JSON 文件保存在 /sdcard/Download/，其中包含应用包名和自定义域名，请妥善保管。</p>
           <button id="exportBackup" class="primary">导出 JSON</button>
           <p id="backupResult" role="status" hidden></p>
@@ -1482,8 +1483,13 @@
           </div>
         </div>
         <div id="wifiForm" class="surface form">
-          <h2><label for="wifiPause">按 Wi-Fi 名称暂停接管</label></h2>
-          <p id="wifiHint">每行一个名称。连上后允许直连，离开后自动恢复，核心保持运行。保存后在下次网络变化或启动时检查。</p>
+          <h2><label for="wifiPause">按 Wi-Fi 名称接管</label></h2>
+          <div class="groupTabs">
+            <button data-wifi="pause">名单内暂停</button>
+            <button data-wifi="only">仅名单内接管</button>
+          </div>
+          <p id="wifiHint"></p>
+          <p>每行一个名称，留空关闭。保存后在下次网络变化或启动时检查。</p>
           <textarea id="wifiPause" rows="2" spellcheck="false" autocomplete="off"></textarea>
           <button id="addWifi" class="tonal">加入当前 Wi-Fi</button>
           <p id="wifiConflict" hidden>请先关闭异常阻断，再设置自动暂停。</p>

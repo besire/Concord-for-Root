@@ -2,15 +2,27 @@ use super::*;
 
 fn wifi_name(dump: &str) -> Option<&str> {
     dump.lines().find_map(|line| {
-        let info = line.trim_start().strip_prefix("mWifiInfo SSID: \"")?;
-        let (name, fields) = info.rsplit_once("\", ")?;
-        (!name.is_empty() && !fields.contains("Supplicant state: DISCONNECTED")).then_some(name)
+        let line = line.trim_start();
+        if let Some(name) = line.strip_prefix("Wifi is connected to \"") {
+            return name.strip_suffix('"').filter(|s| !s.is_empty());
+        }
+        let info = line
+            .strip_prefix("mWifiInfo SSID: \"")
+            .or_else(|| line.strip_prefix("WifiInfo: SSID: \""))?;
+        let (info, state) = info.split_once("Supplicant state: ").unwrap_or((info, ""));
+        let (name, _) = info.rsplit_once("\", ")?;
+        (!name.is_empty() && !state.starts_with("DISCONNECTED")).then_some(name)
     })
 }
 
 impl Controller {
-    pub(crate) fn current_wifi() -> Result<Option<String>> {
-        Ok(wifi_name(&system_run("dumpsys", &["wifi"])?).map(str::to_owned))
+    pub(crate) fn current_wifi(run: &NetRun<'_>) -> Result<Option<String>> {
+        if let Ok(status) = run("cmd", &["wifi", "status"])
+            && let Some(name) = wifi_name(&status)
+        {
+            return Ok(Some(name.to_owned()));
+        }
+        Ok(wifi_name(&run("dumpsys", &["wifi"])?).map(str::to_owned))
     }
 }
 
@@ -19,7 +31,9 @@ impl network::AccessPlan {
         if self.network != "apps" || self.wifi_pause.is_empty() {
             return Ok(None);
         }
-        Ok(Controller::current_wifi()?.filter(|name| self.wifi_pause.contains(name)))
+        // No SSID (including cellular) leaves the mobile network filter in charge.
+        Ok(Controller::current_wifi(&system_run)?
+            .filter(|name| self.wifi_pause.contains(name) != self.wifi_only))
     }
 }
 
@@ -98,6 +112,43 @@ mod tests {
             wifi_name("rec[2]: mWifiInfo SSID: \"history\", BSSID: 02:00:00:00:00:00"),
             None
         );
+    }
+
+    #[test]
+    fn wifi_status_and_background_command_failure() -> Result<()> {
+        // Surfing #333: Android 17 masks MAC addresses and cmd may fail under KernelSU.
+        let status = r#"Wifi is enabled
+Wifi is connected to "HOME_5G"
+WifiInfo: SSID: "HOME_5G", BSSID: 02:**:**:**:dd:09, MAC: 02:**:**:**:aa:ff, Security type: 2, Supplicant state: COMPLETED, Wi-Fi standard: 11ax, RSSI: -56"#;
+        assert_eq!(wifi_name(status.lines().last().unwrap()), Some("HOME_5G"));
+        assert_eq!(
+            wifi_name("Wifi is connected to \"家里, \"客厅\" 5G\""),
+            Some("家里, \"客厅\" 5G")
+        );
+        assert_eq!(
+            Controller::current_wifi(&|cmd, _| {
+                assert_eq!(cmd, "cmd");
+                Ok(status.into())
+            })?
+            .as_deref(),
+            Some("HOME_5G")
+        );
+        let dump = r#"mWifiInfo SSID: <unknown ssid>, BSSID: <none>, Supplicant state: DISCONNECTED
+mWifiInfo SSID: "HOME_5G", BSSID: 02:**:**:**:dd:09, MAC: 02:**:**:**:aa:ff, Security type: 2, Supplicant state: COMPLETED, Wi-Fi standard: 11ax, RSSI: -57"#;
+        let failed = "cmd: Failure calling service wifi: Failed transaction (2147483646)";
+        for error in [true, false] {
+            let name = Controller::current_wifi(&|cmd, _| {
+                if cmd == "cmd" {
+                    if error {
+                        return Err(network::RunError::with_output(failed));
+                    }
+                    return Ok(failed.into());
+                }
+                Ok(dump.into())
+            })?;
+            assert_eq!(name.as_deref(), Some("HOME_5G"));
+        }
+        Ok(())
     }
 
     #[test]
