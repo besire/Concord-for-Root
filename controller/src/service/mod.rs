@@ -142,6 +142,8 @@ impl Writer<'_> {
             self.ctl
                 .apply_config(&base, true)
                 .map_err(|_| anyhow!("已撤销转发，关闭额外监听失败，请重启核心"))?;
+            // A reused UDP tuple would reply through the cancelled listener.
+            self.ctl.close_tproxy_udp();
         }
         Ok(())
     }
