@@ -5,7 +5,7 @@ public final class BridgeTest {
         String id = "0123456789abcdef0123456789abcdef";
         String append = "append " + id + " ";
         for (String cmd : new String[]{"status", "start", "stop", "choose " + id, "unwatch " + id,
-                append + "QQ==", append + "+/8=", append + "A".repeat(32768)})
+                "rule-file " + id, append + "QQ==", append + "+/8=", append + "A".repeat(32768)})
             assert Bridge.allowed(Bridge.PREFIX + cmd) : cmd;
         for (String cmd : new String[]{"uninstall", "watch " + id, "status\nid", "status;id",
                 "status ", "start >file", "choose", "choose ../" + id, "choose " + id + "0",

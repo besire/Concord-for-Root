@@ -19,6 +19,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -90,8 +91,11 @@ public final class Panel extends Activity {
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
-        if (picker == null) return;
         Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+        if (picker == null) {
+            if (uri != null) Toast.makeText(this, "面板已重新加载，请重新选择文件", Toast.LENGTH_LONG).show();
+            return;
+        }
         picker.onReceiveValue(uri != null && "content".equals(uri.getScheme()) ? new Uri[]{uri} : null);
         picker = null;
     }
