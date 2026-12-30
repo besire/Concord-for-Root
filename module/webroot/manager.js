@@ -1188,6 +1188,7 @@ const manager = (() => {
     mode: "切换出站模式",
     access: "保存代理范围",
     override: "保存分流覆写",
+    "rule-file": "导入本地规则集",
     inspect: "核对转发规则",
     probe: "回环自检",
     choose: "切换节点",

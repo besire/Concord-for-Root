@@ -78,6 +78,7 @@ const mockKSU = (() => {
     {
       id: "local",
       name: "家庭网络",
+      ruleFiles: [{ name: "自定义规则", loaded: false }],
       remote: false,
       nodes: 3,
       updated: when - 92540,
@@ -329,6 +330,7 @@ const mockKSU = (() => {
         "activate",
         "remove",
         "override",
+        "rule-file",
         "choose",
         "unfix",
         "access",
@@ -365,6 +367,11 @@ const mockKSU = (() => {
         { at: Math.floor(Date.now() / 1000), action, ok: true },
       ];
     if (["add", "activate", "sample"].includes(action)) rulesBack = null;
+    if (action === "rule-file") {
+      const { id, name } = JSON.parse(data);
+      const profile = profiles.find((p) => p.id === id);
+      profile.ruleFiles.find((f) => f.name === name).loaded = true;
+    }
     if (action === "override") {
       rulesBack = customRules.get(active) || [];
       customRules.set(active, JSON.parse(data).custom);

@@ -265,6 +265,13 @@ def main_path(browser):
     click(p, "#backBtn")
     assert p.locator(".flow").count() == 0
     nav(p, "config")
+    assert "已跳过本地规则集「自定义规则」" in content(p, "profiles")
+    click(p, ".profile:not(.active) .round")
+    button(p, "本地规则集")
+    with p.expect_file_chooser() as chooser:
+        button(p, "补充「自定义规则」")
+    chooser.value.set_files({"name":"rules.list","mimeType":"text/plain","buffer":b"example.net"})
+    p.locator('#profiles .selectionChange:has-text("已跳过本地规则集")').wait_for(state="hidden")
     click(p, ".profile:not(.active) .profilePick")
     nav(p, "proxy")
     assert "节点选择" in content(p, "groupTabs") and "影音" in content(p, "groupTabs")

@@ -16,8 +16,8 @@ pub(crate) const DOWNLOAD: &str = "download.pending";
 const STALE: &str = "状态已变化，本次更新已取消";
 
 fn input(action: &str, source: impl Read) -> Result<Vec<u8>> {
-    // add wraps the profile in a JSON string with escaped newlines/quotes.
-    let limit = if action == "add" {
+    // The file is a JSON string with escaped newlines and quotes.
+    let limit = if matches!(action, "add" | "rule-file") {
         2 * MAX_INPUT + 4096
     } else {
         MAX_INPUT
@@ -83,6 +83,7 @@ impl Controller {
                 | "fetch"
                 | "edit"
                 | "override"
+                | "rule-file"
                 | "access"
                 | "preferences"
                 | "restore-settings"
@@ -195,7 +196,8 @@ impl Controller {
             }
             "sample" | "rollback" => config::command(self, action, b"")?,
             "probe" => self.probe()?,
-            "add" | "sync" | "activate" | "remove" | "import" | "fetch" | "edit" | "override" => {
+            "add" | "sync" | "activate" | "remove" | "import" | "fetch" | "edit" | "override"
+            | "rule-file" => {
                 config::command_with(
                     self,
                     action,

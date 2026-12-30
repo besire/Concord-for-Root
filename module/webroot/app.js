@@ -175,7 +175,7 @@ async function command(action, data, task = null) {
   if (data === undefined) out = await exec(action);
   else {
     const bytes = new TextEncoder().encode(data);
-    if (!bytes.length || bytes.length > (action === "add" ? 4198400 : 2097152))
+    if (!bytes.length || bytes.length > (["add", "rule-file"].includes(action) ? 4198400 : 2097152))
       throw Error("内容不能为空或超过 2 MiB");
     const id = randomID();
     try {
@@ -1222,6 +1222,23 @@ function selectionNote({ group, previous, now }) {
     (now ? "现用 " + displayName(now) : "由核心自动选择");
 }
 const activeProfile = () => state.profiles?.find((p) => p.id === state.active);
+function pickRuleFile(id, name) {
+  const input = $("ruleFile");
+  input.onchange = async () => {
+    const file = input.files[0];
+    input.value = "";
+    if (!file || busy) return;
+    if (/\.mrs$/i.test(file.name)) return notice("不支持二进制 MRS，请选择文本或 YAML");
+    if (file.size > 2097152) return notice("文件超过 2 MiB");
+    try {
+      const content = await file.text();
+      await update("rule-file", JSON.stringify({ id, name, content }));
+    } catch {
+      notice("无法读取文件");
+    }
+  };
+  input.click();
+}
 function paintConfig() {
   const list = $("profiles");
   list.replaceChildren();
@@ -1265,6 +1282,10 @@ function paintConfig() {
     if (p.updateHours) detail.append(make("small", "", "每 " + p.updateHours + " 小时更新"));
     if (p.skipped?.length)
       detail.append(make("small", "", "已跳过 " + p.skipped.join("、")));
+    const missing = p.ruleFiles?.filter((f) => !f.loaded).map((f) => f.name);
+    if (missing?.length)
+      detail.append(make("small", "selectionChange",
+        "已跳过本地规则集「" + missing.join("」、「") + "」，相关流量会继续匹配后面的规则。点更多可补充文件。"));
     if (active)
       for (const change of state.selectionChanges || [])
         detail.append(make("small", "selectionChange", selectionNote(change)));
@@ -1296,6 +1317,14 @@ function paintConfig() {
       const actions = [["编辑配置", () => manager.editProfile(p)]];
       if (p.skipped?.length)
         actions.push(["已跳过的节点", () => sheet("已跳过的节点", [p.skipped.join("、"), ["关闭"]])]);
+      if (p.ruleFiles?.length)
+        actions.push(["本地规则集", () => sheet("本地规则集", [
+          "选择文本或 YAML 文件后，相关规则会恢复到原来的位置。更新订阅时保留同名规则集。不支持二进制 MRS。",
+          ...p.ruleFiles.map((f) => [
+            (f.loaded ? "替换" : "补充") + "「" + f.name + "」",
+            () => pickRuleFile(p.id, f.name),
+          ]),
+        ])]);
       if (active) actions.push(["分流规则", () => navigate("rules")]);
       if (!active) actions.push(["使用这份配置", b.onclick]);
       if (p.remote && !transfer)
@@ -2187,6 +2216,7 @@ async function update(action, data) {
       "flush-dns": "核心已收到清除缓存请求",
       stop: "服务已停止",
       add: "已添加并使用配置",
+      "rule-file": "已保存文件并恢复对应的分流规则",
       activate: "已切换配置",
       rollback: "已恢复上次配置",
       remove: "配置已移除",

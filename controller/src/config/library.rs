@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use super::decode;
 use super::legacy::adopt_legacy;
 use super::metadata::{DataPlan, check_meta};
-use super::profile::{document_layout, import_profile, remove_nodes};
+use super::profile::{document_layout, import_profile, remove_nodes, skip_rule_files};
 use super::rules::{Override, PriorityRule, Query, effective};
 use super::yaml::document;
 use crate::MAX_INPUT;
@@ -81,6 +81,26 @@ fn valid_digest(hash: &str) -> bool {
     hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct RuleFile {
+    name: String,
+    hash: String,
+}
+
+fn copy_path(hash: &str) -> String {
+    format!("profile-{hash}.yaml")
+}
+
+fn read_copy(store: &Store, hash: &str) -> Result<Vec<u8>> {
+    ensure!(valid_digest(hash), "配置索引损坏");
+    let data = store
+        .read(&copy_path(hash))
+        .map_err(|_| anyhow!("配置副本损坏或丢失"))?;
+    ensure!(sha256(&data) == hash, "配置副本损坏或丢失");
+    Ok(data)
+}
+
 // Field order and capitalization are part of the old disk format.
 // Revisions hash [Hash, null] when Rules is absent.
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -109,6 +129,8 @@ pub(super) struct Item {
     nodes: i64,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     skipped: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    rule_files: Vec<RuleFile>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     removed_choices: BTreeMap<String, String>,
     hash: String,
@@ -128,20 +150,32 @@ impl Item {
     fn revision(&self) -> String {
         // An explicitly empty array in an old index is distinct from a
         // missing field until the next save omits it.
-        sha256(&json_bytes(&(&self.hash, &self.rules)))
-    }
-
-    fn path(&self) -> String {
-        format!("profile-{}.yaml", self.hash)
+        if self.rule_files.is_empty() {
+            sha256(&json_bytes(&(&self.hash, &self.rules)))
+        } else {
+            sha256(&json_bytes(&(&self.hash, &self.rules, &self.rule_files)))
+        }
     }
 
     fn source(&self, store: &Store) -> Result<Vec<u8>> {
-        ensure!(valid_digest(&self.hash), "配置索引损坏");
-        let data = store
-            .read(&self.path())
-            .map_err(|_| anyhow!("配置副本损坏或丢失"))?;
-        ensure!(sha256(&data) == self.hash, "配置副本损坏或丢失");
-        Ok(data)
+        self.apply_files(store, read_copy(store, &self.hash)?)
+    }
+
+    fn apply_files(&self, store: &Store, data: Vec<u8>) -> Result<Vec<u8>> {
+        if self.rule_files.is_empty() {
+            return Ok(data);
+        }
+        super::rewrite(&data, |doc| {
+            for file in &self.rule_files {
+                if !file.hash.is_empty() {
+                    let provider = &mut doc["rule-providers"][&file.name];
+                    provider["type"] = json!("inline");
+                    provider["payload"] = serde_json::from_slice(&read_copy(store, &file.hash)?)?;
+                }
+            }
+            skip_rule_files(doc);
+            Ok(())
+        })
     }
 
     pub(super) fn record(&mut self, rt: &impl Runtime, data: &[u8]) -> Result<()> {
@@ -164,7 +198,7 @@ impl Item {
         if self.name.is_empty() {
             self.name = "本地配置".into();
         }
-        rt.store().save(&self.path(), data)
+        rt.store().save(&copy_path(&self.hash), data)
     }
 
     fn preview(&self, rt: &impl Runtime, data: &[u8]) -> Result<Vec<String>> {
@@ -185,6 +219,13 @@ impl Item {
         });
         if !self.skipped.is_empty() {
             info["skipped"] = json!(self.skipped);
+        }
+        if !self.rule_files.is_empty() {
+            info["ruleFiles"] = self
+                .rule_files
+                .iter()
+                .map(|f| json!({"name":f.name,"loaded":!f.hash.is_empty()}))
+                .collect();
         }
         if let Some(hours) = self.update_hours {
             info["updateHours"] = hours.into();
@@ -232,6 +273,7 @@ impl Library {
             "NoVisible",
             "Nodes",
             "Skipped",
+            "RuleFiles",
             "Hash",
             "Updated",
             "Sample",
@@ -266,7 +308,10 @@ impl Library {
             .items
             .iter()
             .chain(self.back.iter())
-            .map(Item::path)
+            .flat_map(|item| {
+                std::iter::once(&item.hash).chain(item.rule_files.iter().map(|f| &f.hash))
+            })
+            .map(|hash| copy_path(hash))
             .collect();
         let Ok(files) = fs::read_dir(&store.root) else {
             return;
@@ -292,7 +337,8 @@ impl Library {
             && (old.id != item.id
                 || old.hash != item.hash
                 || old.link != item.link
-                || old.custom() != item.custom())
+                || old.custom() != item.custom()
+                || old.rule_files != item.rule_files)
         {
             self.back = Some(old.clone());
         }
@@ -538,6 +584,11 @@ fn add(rt: &impl Runtime, req: Request, sample: bool, fetch: Fetch<'_>) -> Resul
     // not silently fall back to direct when the current service is offline.
     if !item.link.is_empty() {
         let prior = lib.items.iter().find(|p| p.link == item.link);
+        if item.id.is_empty()
+            && let Some(prev) = prior
+        {
+            item.rule_files.clone_from(&prev.rule_files);
+        }
         item.update_hours = req
             .update_hours
             .or_else(|| prior.and_then(|p| p.update_hours))
@@ -559,15 +610,34 @@ fn add(rt: &impl Runtime, req: Request, sample: bool, fetch: Fetch<'_>) -> Resul
     }
     item.skipped.clear();
     item.removed_choices.clear();
-    let mut source = import_profile(store, &bytes, sample, &mut item.skipped)?;
+    let source = import_profile(store, &bytes, sample, &mut item.skipped)?;
+    item.rule_files = source.data["rule-providers"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, entry)| entry["type"] == "file")
+        .map(|(name, _)| {
+            item.rule_files
+                .iter()
+                .find(|f| f.name == *name)
+                .cloned()
+                .unwrap_or_else(|| RuleFile {
+                    name: name.clone(),
+                    hash: String::new(),
+                })
+        })
+        .collect();
+    let mut source = source.encode()?;
+    let mut draft = item.apply_files(store, source.clone())?;
     let inactive = !req.id.is_empty() && lib.active != req.id;
     if !sample {
-        let mut skipped = item.preview(rt, &source)?;
+        let mut skipped = item.preview(rt, &draft)?;
         if !skipped.is_empty() {
             source = super::rewrite(&source, |doc| remove_nodes(doc, &mut skipped))?;
             item.skipped.extend(skipped);
+            draft = item.apply_files(store, source.clone())?;
             if inactive {
-                item.preview(rt, &source)?;
+                item.preview(rt, &draft)?;
             }
         }
     }
@@ -582,6 +652,10 @@ fn add(rt: &impl Runtime, req: Request, sample: bool, fetch: Fetch<'_>) -> Resul
     {
         item.id.clone_from(&prev.id);
         item.rules.clone_from(&prev.rules);
+        if item.link.is_empty() && !prev.rule_files.is_empty() {
+            item.rule_files.clone_from(&prev.rule_files);
+            draft = item.apply_files(store, source.clone())?;
+        }
         if req.name.is_empty() {
             item.name.clone_from(&prev.name);
         }
@@ -605,7 +679,35 @@ fn add(rt: &impl Runtime, req: Request, sample: bool, fetch: Fetch<'_>) -> Resul
         lib.prune(store);
         return Ok(());
     }
-    lib.activate(rt, item, &source)
+    lib.activate(rt, item, &draft)
+}
+
+fn rule_payload(data: &[u8]) -> Result<Vec<String>> {
+    ensure!(data.len() <= MAX_INPUT, "文件超过 2 MiB");
+    let text = std::str::from_utf8(data)?.trim_start_matches('\u{feff}');
+    ensure!(
+        !text.contains(['\0', '\u{fffd}']),
+        "不支持二进制 MRS，请选择 UTF-8 文本或 YAML"
+    );
+    let mut lines = text
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.starts_with(['#', '!']))
+        .peekable();
+    let payload: Vec<String> = if lines.peek().is_some_and(|s| {
+        s.starts_with("payload:")
+            || s.starts_with("- ")
+            || s.starts_with("---")
+            || s.starts_with(['{', '['])
+    }) {
+        let mut yaml = decode(data).map_err(|_| anyhow!("无法解析规则集 YAML"))?;
+        let items = yaml.get_mut("payload").map(Value::take).unwrap_or(yaml);
+        serde_json::from_value(items).map_err(|_| anyhow!("请提供含 payload 列表的 YAML 规则集"))?
+    } else {
+        lines.map(str::to_owned).collect()
+    };
+    ensure!(!payload.is_empty(), "规则集为空");
+    Ok(payload)
 }
 
 fn edit(rt: &impl Runtime, action: &str, data: &[u8], fetch: Fetch<'_>) -> Result<()> {
@@ -656,6 +758,29 @@ fn edit(rt: &impl Runtime, action: &str, data: &[u8], fetch: Fetch<'_>) -> Resul
         .find(|item| item.id == req.id)
         .ok_or_else(|| anyhow!("该配置已不存在"))?;
     match action {
+        "rule-file" => {
+            let mut next = item.clone();
+            let file = next
+                .rule_files
+                .iter_mut()
+                .find(|f| f.name == req.name)
+                .ok_or_else(|| anyhow!("配置中没有这个本地规则集"))?;
+            let bytes = json_bytes(&rule_payload(&req.content)?);
+            file.hash = sha256(&bytes);
+            store.save(&copy_path(&file.hash), &bytes)?;
+            let data = next.source(store)?;
+            if req.id == lib.active {
+                return lib.activate(rt, next, &data);
+            }
+            if let Err(error) = next.preview(rt, &data) {
+                lib.prune(store);
+                return Err(error);
+            }
+            *item = next;
+            lib.save(store)?;
+            lib.prune(store);
+            Ok(())
+        }
         "edit" => {
             req.name = req.name.trim().into();
             req.agent = req.agent.trim().into();
@@ -766,7 +891,9 @@ pub(crate) fn command_with(
             false,
             fetch,
         ),
-        "add" | "edit" | "sync" | "activate" | "remove" => edit(rt, action, data, fetch),
+        "add" | "edit" | "sync" | "activate" | "remove" | "rule-file" => {
+            edit(rt, action, data, fetch)
+        }
         "override" => save_rules(rt, data),
         "rollback" => rollback(rt),
         _ => bail!("未知配置操作"),
