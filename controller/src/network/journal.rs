@@ -66,7 +66,7 @@ pub(super) fn journal_field(key: &str, v: &Value) -> bool {
     match key {
         "Boot" | "ID" | "package" | "dns" => v.is_string(),
         "Count" | "uid" | "proxyPort" | "resolverPort" => v.is_i64(),
-        "Ready" | "Batch" | "ipv6" => v.is_boolean(),
+        "Ready" | "Batch" | "ipv6" | "rejectIpv6" => v.is_boolean(),
         "Target" | "filter" | "tether" => v.is_object(),
         "users" | "missing" | "interfaces" | "local" | "Offload" => v.is_array(),
         "Apps" | "apps" => v
@@ -90,6 +90,7 @@ pub fn read_session(store: &Store) -> Result<Option<Session>> {
         "missing",
         "tether",
         "ipv6",
+        "rejectIpv6",
         "dns",
     ];
     let s: Session = decode_scoped(
@@ -184,7 +185,13 @@ pub fn attach(store: &Store, s: &mut Session, run: &NetRun<'_>) -> Result<()> {
             if !error.timed_out {
                 s.count = i;
             }
-            let cause = anyhow!("第 {} 步 {} 安装失败，检查内核与规则冲突", i + 1, op.tool);
+            let cause = if op.args[0].starts_with("*filter") {
+                anyhow!(
+                    "IPv6 拒绝规则安装失败，请检查 ip6tables 的 filter 和 REJECT 支持，或更改 IPv6 模式"
+                )
+            } else {
+                anyhow!("第 {} 步 {} 安装失败，检查内核与规则冲突", i + 1, op.tool)
+            };
             return rollback(store, s, run, cause);
         }
     }

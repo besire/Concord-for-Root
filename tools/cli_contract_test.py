@@ -50,7 +50,7 @@ FRESH = {
     "address": "127.0.0.1:17891",
     "paused": False,
     "settings": DEFAULTS,
-    "access": ACCESS,
+    "access": {**ACCESS, "rejectIpv6": True},
 }
 OFFLINE = "核心未运行"
 

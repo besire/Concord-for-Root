@@ -151,6 +151,9 @@ impl Controller {
                 if t.ipv6 {
                     out["capture"]["ipv6"] = true.into();
                 }
+                if t.reject_ipv6 {
+                    out["capture"]["rejectIpv6"] = true.into();
+                }
                 if !t.missing.is_empty() {
                     out["capture"]["missing"] = json!(t.missing);
                 }

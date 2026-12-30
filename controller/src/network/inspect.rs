@@ -114,7 +114,7 @@ fn read_chain(s: &Session, run: &NetRun<'_>, marks: bool) -> Result<Hits> {
     let chain = format!("CFR_{}_{suffix}", s.id);
     for table in s.target.tables() {
         let v6 = table.tool == "ip6tables";
-        if marks && v6 && !s.target.ipv6 {
+        if table.tab != "mangle" || marks && v6 && !s.target.ipv6 {
             continue;
         }
         let text = run(

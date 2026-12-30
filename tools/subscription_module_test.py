@@ -17,8 +17,8 @@ from network_test import (
     isolated,
     nodes,
     other,
+    reject6,
     request,
-    request6,
     selected,
     without_extensions,
 )
@@ -41,7 +41,7 @@ def test(d):
         assert script(runtime, "service.sh") is None
         fresh = run("status")
         assert not any(fresh[key] for key in ("configured", "enabled", "running"))
-        assert not fresh["access"].get("ipv6")
+        assert fresh["access"]["rejectIpv6"] and not fresh["access"].get("ipv6")
         link = json.dumps({"link": url + "/first", "name": "First"})
         server.profile = b"socks5://host:1080#OK\nss://broken"
         assert "第 2 行" in send("add", link, fail=True)["error"]
@@ -79,9 +79,9 @@ def test(d):
         with without_extensions(d, "addrtype", "CT"):
             try:
                 default = run("start")
-                capture = {"users": [0], "excluded": 0, "dns": ""}
+                capture = {"users": [0], "excluded": 0, "dns": "", "rejectIpv6": True}
                 assert default["running"] and default["capture"] == capture
-                request6(selected, False)
+                reject6(selected)
                 assert (
                     not default["access"]["enabled"]
                     and run("status")["access"]["network"] == "apps"

@@ -452,6 +452,7 @@ mod tests {
             }],
             tether: Some(Default::default()),
             ipv6: false,
+            reject_ipv6: false,
             dns: String::new(),
             ..Target::default()
         };

@@ -9,9 +9,16 @@ fn rollback_every_step() {
     for batch in [false, true] {
         let dir = TestDir::new();
         let store = &dir.store;
-        for (v6, dns) in [(false, ""), (false, SERVER), (true, ""), (true, SERVER)] {
+        for (v6, dns, reject) in [
+            (false, "", false),
+            (false, SERVER, false),
+            (true, "", false),
+            (true, SERVER, false),
+            (false, SERVER, true),
+        ] {
             let app = Target {
                 ipv6: v6,
+                reject_ipv6: reject,
                 dns: dns.into(),
                 ..single()
             };
@@ -25,7 +32,7 @@ fn rollback_every_step() {
                     if dns.is_empty() {
                         6 + 6 * usize::from(v6)
                     } else {
-                        15 + usize::from(v6)
+                        15 + usize::from(v6) + 2 * usize::from(reject)
                     }
                 );
             } else {

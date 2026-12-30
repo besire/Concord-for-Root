@@ -1443,16 +1443,16 @@
           </div>
           <p id="networkNote"></p>
         </div>
-        <div id="ipv6Form" class="surface rows">
-          <button id="useIPv6" class="row" role="switch" aria-checked="false">
-            <span class="desc"
-              ><b>同时代理 IPv6</b>
-              <small id="ipv6Note"
-                >使用同一份应用名单，需内核支持。IPv6 的 53
-                端口保留原路径。</small
-              > </span
-            ><span class="toggleTrack" aria-hidden="true"></span>
-          </button>
+        <div id="ipv6Form" class="surface form">
+          <h2>应用 IPv6</h2>
+          <div class="groupTabs">
+            <button data-ipv6="proxy">代理</button>
+            <button data-ipv6="reject">拒绝</button>
+            <button data-ipv6="direct">直连</button>
+          </div>
+          <p id="ipv6Note"></p>
+        </div>
+        <div id="tetherForm" class="surface rows">
           <button id="tether" class="row" role="switch" aria-checked="false">
             <span class="desc">
               <b>热点共享代理</b>

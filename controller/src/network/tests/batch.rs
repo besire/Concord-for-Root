@@ -3,6 +3,28 @@ use crate::network::batch::{finish_batch, operations};
 use crate::network::policy::policy;
 use std::cell::Cell;
 
+#[test]
+fn reject_ipv6_uses_uid_scope_without_an_ipv6_route() {
+    let t = Target {
+        dns: String::new(),
+        reject_ipv6: true,
+        users: vec![0],
+        ..single()
+    };
+    assert_eq!(t.families(), ["-4"]);
+    let raw = policy(&t, "12345678");
+    let table = t.tables()[1];
+    assert_eq!(table.tab, "filter");
+    let (mut rows, hooks) = table.plan(&raw);
+    rows.extend(hooks);
+    let dump = rows.join("\n");
+    assert!(table.matches(&dump, &raw));
+    assert!(dump.contains("-o lo -j RETURN\n-A CFR_12345678_U -o tun+ -j RETURN"));
+    assert!(dump.contains("--uid-owner 10100 -j RETURN"));
+    assert!(dump.contains("--uid-owner 10000-19999 -j CFR_12345678_O"));
+    assert!(!table.matches(&dump.replace("tcp-reset", "icmp6-port-unreachable"), &raw));
+}
+
 // batch_test.go: TestReadbackOrder
 #[test]
 fn readback_order() {
