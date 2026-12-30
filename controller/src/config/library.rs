@@ -299,7 +299,13 @@ impl Library {
         }
     }
 
-    pub(super) fn save(&self, store: &Store) -> Result<()> {
+    pub(super) fn save(&mut self, store: &Store) -> Result<()> {
+        // Switching back must not undo edits made to the inactive profile.
+        if let Some(back) = &self.back
+            && back.id != self.active
+        {
+            self.back = self.find(&back.id).cloned();
+        }
         store.save_json(INDEX, self)
     }
 
@@ -833,9 +839,6 @@ fn edit(rt: &impl Runtime, action: &str, data: &[u8], fetch: Fetch<'_>) -> Resul
         "remove" => {
             ensure!(req.id != lib.active, "请先切换至其他配置");
             lib.items.retain(|p| p.id != req.id);
-            if lib.back.as_ref().is_some_and(|p| p.id == req.id) {
-                lib.back = None;
-            }
             lib.save(store)?;
             lib.prune(store);
             Ok(())

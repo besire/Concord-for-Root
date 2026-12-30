@@ -17,12 +17,30 @@ fn wifi_name(dump: &str) -> Option<&str> {
 
 impl Controller {
     pub(crate) fn current_wifi(run: &NetRun<'_>) -> Result<Option<String>> {
-        if let Ok(status) = run("cmd", &["wifi", "status"])
-            && let Some(name) = wifi_name(&status)
-        {
+        if let Ok(status) = run("cmd", &["wifi", "status"]) {
+            if let Some(name) = wifi_name(&status) {
+                return Ok(Some(name.to_owned()));
+            }
+            if status
+                .lines()
+                .any(|s| matches!(s, "Wifi is disabled" | "Wifi is not connected"))
+            {
+                return Ok(None);
+            }
+        }
+        let dump = run("dumpsys", &["wifi"])?;
+        if let Some(name) = wifi_name(&dump) {
             return Ok(Some(name.to_owned()));
         }
-        Ok(wifi_name(&run("dumpsys", &["wifi"])?).map(str::to_owned))
+        if dump.lines().any(|s| {
+            let s = s.trim_start();
+            s == "Wi-Fi is disabled"
+                || (s.starts_with("mWifiInfo SSID: ")
+                    && s.contains("Supplicant state: DISCONNECTED"))
+        }) {
+            return Ok(None);
+        }
+        bail!("无法读取 Wi-Fi 名称")
     }
 }
 
@@ -147,6 +165,24 @@ mWifiInfo SSID: "HOME_5G", BSSID: 02:**:**:**:dd:09, MAC: 02:**:**:**:aa:ff, Sec
                 Ok(dump.into())
             })?;
             assert_eq!(name.as_deref(), Some("HOME_5G"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn wifi_disconnected_and_unreadable_are_distinct() -> Result<()> {
+        let masked = "WifiInfo: SSID: <unknown ssid>, Supplicant state: COMPLETED";
+        assert!(Controller::current_wifi(&|_, _| Ok(masked.into())).is_err());
+        for status in ["Wifi is disabled", "Wifi is not connected"] {
+            let name = Controller::current_wifi(&|cmd, _| {
+                Ok(if cmd == "cmd" {
+                    status
+                } else {
+                    "mWifiInfo SSID: \"old\", Supplicant state: COMPLETED"
+                }
+                .into())
+            })?;
+            assert_eq!(name, None);
         }
         Ok(())
     }

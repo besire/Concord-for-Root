@@ -170,8 +170,8 @@ impl Controller {
                 }
             }
             "start" => {
-                self.store.remove("first-start")?;
                 self.start_service(Start::Manual)?;
+                self.store.remove("first-start")?;
             }
             "restart" | "resume" | "restore" => {
                 ensure!(self.pid().is_some(), OFFLINE);
@@ -213,6 +213,7 @@ impl Controller {
             "backup" => return self.backup(&crate::store::Store::new("/sdcard/Download")),
             "restore-settings" => {
                 let skipped = self.restore_settings(&input(action, source)?)?;
+                self.store.remove("first-start")?;
                 let mut status = self.status();
                 status["skippedProfiles"] = json!(skipped);
                 return Ok(status);

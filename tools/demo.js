@@ -134,6 +134,7 @@ const mockKSU = (() => {
   let firstStart = location.hash === "#first-run";
   if (firstStart) {
     live = access.enabled = false;
+    access.rejectIpv6 = true;
     active = "";
     access.deny = [];
     profiles = [];
@@ -390,6 +391,7 @@ const mockKSU = (() => {
       } catch {
         return reply({ error: "备份文件格式不正确" });
       }
+      firstStart = false;
       Object.assign(settings, backup.settings);
       access = backup.access;
       const rows = backup.profiles;
