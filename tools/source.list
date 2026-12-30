@@ -12,6 +12,13 @@ LICENSE
 PLAN.md
 README.md
 TESTING.md
+companion/AndroidManifest.xml
+companion/res/drawable/launcher.xml
+companion/res/drawable/tile.xml
+companion/src/Bridge.java
+companion/src/Panel.java
+companion/src/SwitchTile.java
+companion/test/BridgeTest.java
 controller/Cargo.lock
 controller/Cargo.toml
 controller/share-links/Cargo.toml
@@ -113,6 +120,7 @@ tools/ci_net_setup.sh
 tools/ci_setup.sh
 tools/cli_contract_test.py
 tools/cold_start_test.py
+tools/companion.sh
 tools/controller.sh
 tools/core.sh
 tools/core_contract_test.py

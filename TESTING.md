@@ -4,7 +4,7 @@
 
 从发布页下载同一版本的 `-source.zip` 和 `SHA256SUMS`，先核对摘要再解压。源码包包含控制器、模块、构建脚本和经校验的 `work/src.tgz`、`work/geoip.metadb`、`work/GeoSite.dat`。GitHub 自动生成的源码快照不含这三项，联网准备时由 `tools/ci_setup.sh` 下载并按 [sources.lock.json](sources.lock.json) 校验 SHA-256。
 
-当前安装 ZIP 有 17 个条目，源码 ZIP 有 171 个条目。地理数据来自 [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat/tree/041e1cb664ed8df4f91f9c329d07face2565a1ec)，其 [GPL-3.0 许可证](https://github.com/MetaCubeX/meta-rules-dat/blob/1c2632157e3aa3e80c66d0ac74a9bc620a61e18d/LICENSE) 与根目录 `LICENSE` 字节相同，安装包内另存为 `licenses/meta-rules-dat/LICENSE`。
+当前安装 ZIP 有 17 个条目，源码 ZIP 有 180 个条目。地理数据来自 [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat/tree/041e1cb664ed8df4f91f9c329d07face2565a1ec)，其 [GPL-3.0 许可证](https://github.com/MetaCubeX/meta-rules-dat/blob/1c2632157e3aa3e80c66d0ac74a9bc620a61e18d/LICENSE) 与根目录 `LICENSE` 字节相同，安装包内另存为 `licenses/meta-rules-dat/LICENSE`。
 
 在 Ubuntu 24.04 上准备 Rust、Android NDK、Clang 和 Cargo 依赖。GitHub 托管环境的联网准备步骤见 [ci_setup.sh](tools/ci_setup.sh)，需要已安装的 rustup、jq、Android SDK 命令行工具和已接受的 SDK 许可。脚本通过 SDK Manager 安装锁定版本的 NDK，并为两个 Cargo 工程按锁文件获取依赖。准备完成后在源码根目录执行以下离线构建。
 
@@ -17,6 +17,12 @@ python3 -B tools/release_guard.py
 项目按 GPL-3.0-or-later 发布，见 [LICENSE](LICENSE)。本项目在 2026-12-29 的 alpha.9 版本中对 Concord v0.1.1+3 禁用可选 tsnet 构建和加载，具体修改见 [prepare_core.py](tools/prepare_core.py)。原始归档保留上游声明和可选组件源码，这些组件中的 Go 文件不参与编译。安装包内的 `licenses/concord/` 包含许可证、上游第三方声明和 Android 构建依赖的许可附录。
 
 提交或拉取请求会触发构建、控制器契约、下列七项双后端模块测试和 Chromium 界面测试。发布时推送与 `module/module.prop` 版本一致的 `v` 标签，或在 Release 工作流手动选择已有标签。发布会同时提供安装 ZIP、对应源码 ZIP、离线预览、构建记录和校验清单。
+
+### 可选配套应用
+
+准备 JDK 17 或 21，`ANDROID_HOME` 下安装 `platforms;android-36` 和 `build-tools;36.0.0`。运行 `bash tools/companion.sh` 检查可执行命令白名单并生成 `work/Concord-版本号-unsigned.apk`。版本来自 `module/module.prop`。模块 ZIP 不含 APK。
+
+Release 工作流用两个 GitHub Secrets 签名。将单密钥 PKCS12 文件的单行 Base64 设为 `CFR_APK_KEYSTORE_BASE64`，将密钥库及私钥的相同密码设为 `CFR_APK_PASSWORD`。签名通过 `apksigner verify` 后单独发布 APK 和 `.apk.sha256`。没有密钥时仅构建未签名 APK，不上传该 APK。后续更新需使用相同密钥。
 
 ## alpha.8 首次安装
 

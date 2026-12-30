@@ -29,6 +29,7 @@ def candidates():
         "PLAN.md",
         "README.md",
         "TESTING.md",
+        "companion/AndroidManifest.xml",
         "docs/ARCHITECTURE.md",
         "docs/COMPATIBILITY.md",
         "tools/loader_fixture.rs",
@@ -55,6 +56,9 @@ def candidates():
         yield f
     # Never walk work/, device data, editor settings, caches or untracked downloads.
     for base, extensions in [
+        ("companion/res/drawable", {".xml"}),
+        ("companion/src", {".java"}),
+        ("companion/test", {".java"}),
         ("docs/images", {".png"}),
         ("module", {".sh", ".prop"}),
         ("module/webroot", {".js", ".html", ".css"}),

@@ -48,6 +48,7 @@ grep -Fx "Pkg.Revision = $ndk" "$sdk/ndk/$ndk/source.properties"
 ln -sfnT "$sdk/ndk/$ndk" "$cache/android-ndk-r28c"
 
 if [[ "$mode" != "--toolchains-only" ]]; then
+  "$sdk/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-36' 'build-tools;36.0.0'
   # Both path dependencies and the BoringSSL patch must be present before --frozen.
   export RUSTUP_TOOLCHAIN="$rust" CARGO_NET_OFFLINE=false
   for tree in work/core controller; do
