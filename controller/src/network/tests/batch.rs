@@ -62,6 +62,11 @@ fn readback_order() {
             .replace("-d 198.18.0.1/32", "-d 198.18.0.1")
             .replace("--on-ip ::1 --on-port 17892", "--on-port 17892 --on-ip ::1");
         assert!(table.matches(&dump, &raw), "{table:?}\n{dump}");
+        for selector in app.filter.interfaces() {
+            assert!(dump.contains(&format!("-A CFR_12345678_D {selector} -j RETURN")));
+        }
+        assert!(!dump.contains("-A CFR_12345678_D -d 198.18."));
+        assert!(!dump.contains("-A CFR_12345678_D -d 2001:db8:"));
         let wifi = "-A OUTPUT -o wlan0 -m owner --uid-owner 0-4294967294 -j tc_limiter_OUTPUT";
         assert!(!table.matches(&format!("{wifi}\n{dump}"), &raw));
         let foreign = format!(

@@ -549,6 +549,7 @@ def manager_path(browser):
     assert p.input_value("#dns") == "device" and p.input_value(
         "#localHosts"
     ).endswith("lab.test")
+    assert "直连的网络接口" in content(p, "dnsNote")
     click(p, "#backBtn")
     tools("filters")
     assert p.input_value("#cidrs") == "192.0.2.0/24"

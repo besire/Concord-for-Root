@@ -287,10 +287,13 @@ fn family_policy(
             "-o lo -j RETURN",
             "-o tun+ -j RETURN",
             &format!("-d {local} -j RETURN"),
-            &format!("-j MARK --set-xmark {MARK}"),
         ] {
             ops.push(mangle.firewall("-A", &dns, spec));
         }
+        for interface in t.filter.interfaces() {
+            ops.push(mangle.firewall("-A", &dns, &format!("{interface} -j RETURN")));
+        }
+        ops.push(mangle.firewall("-A", &dns, &format!("-j MARK --set-xmark {MARK}")));
         for proto in ["tcp", "udp"] {
             ops.push(mangle.firewall("-A", &input, &format!("-p {proto} --dport 53 -j TPROXY --on-ip {loopback} --on-port {} --tproxy-mark {MARK}", t.resolver_port())));
         }

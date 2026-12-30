@@ -1249,10 +1249,10 @@ def test(d):
             with handoff_path() as switch:
                 for wifi in (True, False) * 6:
                     switch(wifi)
-                    request(selected, not wifi, True, node=not wifi, quiet=True)
-                    request(other, False, True, quiet=True)
-                    reused_dns(selected, 24755, True)
-                    reused_dns(other, 24755, True)
+                    request(selected, not wifi, not wifi, node=not wifi, quiet=True)
+                    request(other, False, not wifi, quiet=True)
+                    reused_dns(selected, 24755, not wifi)
+                    reused_dns(other, 24755, not wifi)
             assert core_pid(home) == original
             save_plan(plan)
             request(selected, True, True, node=True)
@@ -1316,7 +1316,7 @@ def test(d):
         for key, skip_subnet, via_subnet in [("noWifi", 21, 22), ("noMobile", 22, 21)]:
             p = {**plan, "filter": {key: True, "skipIke": True, "skipQuic": True}}
             assert save_plan(p)["access"] == p
-            request(selected, False, True, f"198.18.{skip_subnet}.2")
+            request(selected, False, False, f"198.18.{skip_subnet}.2")
             request(selected, True, True, f"198.18.{via_subnet}.2")
             check_reserved_ports(selected, True)
         print(

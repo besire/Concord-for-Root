@@ -153,7 +153,7 @@ impl Bypass {
         Ok(())
     }
 
-    pub(super) fn selectors(&self, v6: bool) -> Vec<String> {
+    pub(super) fn interfaces(&self) -> Vec<String> {
         let mut rules = Vec::new();
         if self.no_wifi {
             rules.push("-o wlan+".into());
@@ -172,6 +172,11 @@ impl Bypass {
                 .map(String::from),
             );
         }
+        rules
+    }
+
+    pub(super) fn selectors(&self, v6: bool) -> Vec<String> {
+        let mut rules = self.interfaces();
         for (ip, bits) in self.cidrs.split_whitespace().filter_map(prefix) {
             if ip.is_ipv6() == v6 {
                 rules.push(format!("-d {ip}/{bits}"));
