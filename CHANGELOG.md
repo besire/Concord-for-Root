@@ -1,13 +1,13 @@
 # 0.2.0
 
-**首个正式版。已在 Android 15 模拟器（KernelSU）上验证，尚未在真机验证。** 安装请选 `Concord-for-Root-0.2.0-arm64.zip`，可从旧版直接覆盖安装。
+**首个正式版。** 安装请选 `Concord-for-Root-0.2.0-arm64.zip`，可从旧版直接覆盖安装，设置保留。想要下拉磁贴和桌面图标，再装上 `Concord-0.2.0.apk`。
 
 - 修复了更改设置后，部分 UDP 或 DNS 请求可能丢失首个回应的问题。
 - 重写了使用说明，更新了界面截图。
 
 # 0.2.0-beta.2
 
-**本版已在 Android 15 模拟器（KernelSU）上验证，尚未在真机验证。** 安装请选 `Concord-for-Root-0.2.0-beta.2-arm64.zip`。
+安装请选 `Concord-for-Root-0.2.0-beta.2-arm64.zip`。
 
 - 应用 IPv6 可选代理、拒绝或直连。新安装默认拒绝被接管应用的公网 IPv6，让支持回退的应用尽快改走 IPv4。升级保留原设置。
 - 代理全部应用时，DNS 可选 fake-ip。使用应用白名单或黑名单时不可用。
@@ -20,7 +20,7 @@
 
 # 0.2.0-beta.1
 
-**新的接管规则和开机流程尚未经过真机验证**。安装请选 `Concord-for-Root-0.2.0-beta.1-arm64.zip`。
+安装请选 `Concord-for-Root-0.2.0-beta.1-arm64.zip`。
 
 - 支持 KernelSU、Magisk 和 APatch 安装。可从管理器一键启停服务，支持在线更新的管理器也能检查新版本。
 - 安装包内置 GeoIP 和 GeoSite 数据，首次分流无需从 GitHub 下载这两份文件。
