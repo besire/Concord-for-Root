@@ -413,7 +413,8 @@ const mockKSU = (() => {
     if (action === "pause") paused = true;
     if (["restore", "resume", "start", "stop", "restart"].includes(action))
       paused = wifiPaused = ["start", "restart"].includes(action) &&
-        access.network === "apps" && !!access.wifiPause?.includes(wifi);
+        access.network === "apps" && !!access.wifiPause?.length &&
+        access.wifiPause.includes(wifi) !== !!access.wifiOnly;
     if (action === "disconnect") {
       const q = JSON.parse(data);
       if (q.all) closed = new Set(["1", "2", "3"]);

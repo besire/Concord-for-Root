@@ -33,6 +33,8 @@ pub struct AccessPlan {
     pub protect: bool,
     #[serde(default, rename = "wifiPause", skip_serializing_if = "Vec::is_empty")]
     pub wifi_pause: Vec<String>,
+    #[serde(default, rename = "wifiOnly", skip_serializing_if = "is_false")]
+    pub wifi_only: bool,
     #[serde(default)]
     pub enabled: bool,
     pub mode: String,
@@ -205,7 +207,7 @@ impl Target {
 fn access_field(name: &str, value: &Value) -> bool {
     match name {
         "network" | "mode" | "dns" => value.is_string(),
-        "enabled" | "protect" | "ipv6" | "rejectIpv6" | "tether" => value.is_boolean(),
+        "enabled" | "protect" | "ipv6" | "rejectIpv6" | "tether" | "wifiOnly" => value.is_boolean(),
         "allow" | "deny" | "wifiPause" => value
             .as_array()
             .is_some_and(|items| items.iter().all(|item| item.is_string() || item.is_null())),
@@ -229,6 +231,7 @@ pub fn parse_access(data: &[u8]) -> Result<AccessPlan> {
         "deny",
         "dns",
         "wifiPause",
+        "wifiOnly",
     ];
     // The access command has a strict schema, while an older capture journal
     // tolerates unrecognized fields inside its snapshot of the same filter.

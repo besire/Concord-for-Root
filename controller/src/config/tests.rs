@@ -736,7 +736,7 @@ fn backup_excludes_credentials_and_restores_named_rules() -> Result<()> {
     ctl.core = std::fs::canonicalize(
         std::env::var_os("CFR_TEST_CORE").unwrap_or_else(|| "../work/concord".into()),
     )?;
-    let access = json!({"network":"loopback","mode":"include","allow":["org.example.app"],"deny":[],"dns":"system","enabled":true,"tether":true,"rejectIpv6":true,"wifiPause":["家, 5G"]});
+    let access = json!({"network":"loopback","mode":"include","allow":["org.example.app"],"deny":[],"dns":"system","enabled":true,"tether":true,"rejectIpv6":true,"wifiPause":["家, 5G"],"wifiOnly":true});
     ctl.run("access", json_bytes(&access).as_slice())?;
     ctl.run("preferences", br#"{"timeout":3100}"#.as_slice())?;
     let sub =

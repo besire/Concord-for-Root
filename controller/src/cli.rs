@@ -156,7 +156,9 @@ impl Controller {
             "wifi-list" => {
                 return Ok(json!({"names":network::read_access(&self.store)?.wifi_pause}));
             }
-            "wifi-current" => return Ok(json!({"name":Self::current_wifi().ok().flatten()})),
+            "wifi-current" => {
+                return Ok(json!({"name":Self::current_wifi(&network::system_run).ok().flatten()}));
+            }
             "groups" => return self.groups(),
             "connections" => return self.connections(),
             "history" => return Ok(self.history()),

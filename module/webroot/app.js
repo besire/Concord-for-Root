@@ -83,6 +83,7 @@ function planKey(plan) {
     !!plan.tether,
     !!plan.protect,
     plan.wifiPause || [],
+    !!plan.wifiOnly,
     plan.enabled,
     plan.mode,
     [...plan.allow].sort(),
@@ -530,6 +531,13 @@ function paintNetwork() {
   $("wifiForm").hidden = local;
   $("wifiPause").disabled = $("addWifi").disabled = !!draft.protect || busy || loading;
   $("wifiConflict").hidden = !draft.protect;
+  for (const b of $all("[data-wifi]")) {
+    press(b, !!draft.wifiOnly === (b.dataset.wifi === "only"));
+    b.disabled = $("wifiPause").disabled;
+  }
+  txt("wifiHint", draft.wifiOnly
+    ? "仅在名单内的 Wi-Fi 接管，连上其他 Wi-Fi 时允许直连。移动数据仍按网络过滤中的“蜂窝网络直连”设置处理。"
+    : "连上名单内的 Wi-Fi 时允许直连，离开后自动恢复，核心保持运行。");
   $("dnsForm").hidden = $("ipv6Form").hidden = $("tetherForm").hidden = local;
   const ipv6 = draft.ipv6 ? "proxy" : draft.rejectIpv6 ? "reject" : "direct";
   for (const b of $all("[data-ipv6]")) press(b, b.dataset.ipv6 === ipv6);
@@ -591,6 +599,11 @@ async function loadWifi() {
     if (id === generation) notice(err.message);
   }
 }
+for (const b of $all("[data-wifi]"))
+  b.onclick = () => {
+    draft.wifiOnly = b.dataset.wifi === "only";
+    paintNetwork();
+  };
 $("wifiPause").oninput = () => {
   draft.wifiPause = $("wifiPause").value.split("\n").filter(Boolean);
   paintNetwork();
