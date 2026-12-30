@@ -2175,7 +2175,7 @@ async function update(action, data) {
     success = false;
   try {
     if (action === "access" && state.wifiConfigured && page !== "network")
-      data = JSON.stringify({ ...draft, wifiPause: (await command("wifi-list")).names });
+      data = JSON.stringify({ ...JSON.parse(data), wifiPause: (await command("wifi-list")).names });
     const next = await command(action, data);
     if (read && (ticket !== statusId || id !== generation)) return false;
     // An external service transition invalidates a previous success toast
@@ -2289,13 +2289,30 @@ for (const b of $all("[data-mode]"))
       ]);
     update("mode", b.dataset.mode);
   };
+function startProxy() {
+  if (!state.firstStart || currentPlan().network === "loopback") return update("start");
+  const launch = async (recommended) => {
+    const plan = {
+      ...currentPlan(),
+      dns: recommended ? "device" : "system",
+      ipv6: false,
+      rejectIpv6: recommended,
+    };
+    if (await update("access", JSON.stringify(plan))) await update("start");
+  };
+  sheet("首次启动", [
+    "推荐使用设备 DNS 并拒绝所选应用的公网 IPv6，若保留系统 DNS 和 IPv6 直连，部分流量可能不经过代理。",
+    ["推荐", () => launch(true)],
+    ["保持系统设置", () => launch(false)],
+  ]);
+}
 $("toggle").onclick = () =>
   state.unavailable
     ? update("status")
     : !serviceInfo().stopped
       ? manager.serviceCommand("stop")
       : state.configured
-        ? update("start")
+        ? startProxy()
         : navigate("add");
 $("retryService").onclick = $("retryFromService").onclick = () => {
   if (state.unavailable) return update("status");

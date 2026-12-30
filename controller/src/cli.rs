@@ -167,7 +167,10 @@ impl Controller {
                     return Ok(json!({"enabled":false}));
                 }
             }
-            "start" => self.start_service(Start::Manual)?,
+            "start" => {
+                self.store.remove("first-start")?;
+                self.start_service(Start::Manual)?;
+            }
             "restart" | "resume" | "restore" => {
                 ensure!(self.pid().is_some(), OFFLINE);
                 if action == "restart" {

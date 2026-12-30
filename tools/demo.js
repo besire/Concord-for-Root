@@ -131,7 +131,8 @@ const mockKSU = (() => {
     start = last - 5026000,
     up = 23592910,
     down = 756285301;
-  if (location.hash === "#first-run") {
+  let firstStart = location.hash === "#first-run";
+  if (firstStart) {
     live = access.enabled = false;
     active = "";
     access.deny = [];
@@ -186,6 +187,7 @@ const mockKSU = (() => {
         : undefined;
     return {
       configured: !!active,
+      firstStart,
       settings,
       paused,
       wifiPaused,
@@ -491,6 +493,7 @@ const mockKSU = (() => {
       groups[group].now = name;
       pickRevision++;
     }
+    if (action === "start") firstStart = false;
     if (action === "start" || action === "restart") {
       closed.clear();
       start = performance.now();
