@@ -2,7 +2,7 @@
 
 <img src="docs/images/banner.png" alt="Concord for Root：装一个模块，手机应用就能走代理" width="100%" />
 
-[![Release](https://img.shields.io/badge/Release-0.2.0--beta.2-orange)](../../releases/latest)
+[![Release](https://img.shields.io/badge/Release-0.2.0-orange)](../../releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.0%2B%20%C2%B7%20arm64-3DDC84?logo=android&logoColor=white)](#兼容性与限制)
 [![Root](https://img.shields.io/badge/Root-KernelSU%20%C2%B7%20Magisk%20%C2%B7%20APatch-0A66C2)](#快速开始)
 [![CI](https://github.com/besire/Concord-for-Root/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/besire/Concord-for-Root/actions/workflows/ci.yml)
@@ -17,7 +17,7 @@ Concord for Root 是一个 Android 透明代理模块。刷入后不占用系统
 安装包自带代理核心、Rust 控制器、离线面板和地理分流数据，不需要再下载其他组件。首次安装默认关闭，由你导入配置后手动启动。
 
 > [!NOTE]
-> 0.2.0-beta.2 已在 Android 15 模拟器（KernelSU）上验证，尚未在真机验证。欢迎[提交 Issue](../../issues) 反馈机型、系统版本和 Root 方案。
+> 0.2.0 已在 Android 15 模拟器（KernelSU）上验证，尚未在真机验证。欢迎[提交 Issue](../../issues) 反馈机型、系统版本和 Root 方案。
 
 ## 界面
 

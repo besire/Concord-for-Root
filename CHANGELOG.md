@@ -1,3 +1,10 @@
+# 0.2.0
+
+**首个正式版。已在 Android 15 模拟器（KernelSU）上验证，尚未在真机验证。** 安装请选 `Concord-for-Root-0.2.0-arm64.zip`，可从旧版直接覆盖安装。
+
+- 修复了更改设置后，部分 UDP 或 DNS 请求可能丢失首个回应的问题。
+- 重写了使用说明，更新了界面截图。
+
 # 0.2.0-beta.2
 
 **本版已在 Android 15 模拟器（KernelSU）上验证，尚未在真机验证。** 安装请选 `Concord-for-Root-0.2.0-beta.2-arm64.zip`。

@@ -1,6 +1,6 @@
 # Concord for Root 的原生架构
 
-**0.2.0-beta.2 · 单 ZIP · Android arm64**　从 [产品计划](../PLAN.md) 可以找到使用边界，首装验收见 [离线验证](../TESTING.md)。下面的源码路径相对 [controller/src](../controller/src)。
+**0.2.0 · 单 ZIP · Android arm64**　从 [产品计划](../PLAN.md) 可以找到使用边界，首装验收见 [离线验证](../TESTING.md)。下面的源码路径相对 [controller/src](../controller/src)。
 
 手机只运行两个原生文件。独立的 Rust `concord` 负责数据转发。Rust `ctl` 只处理控制、读回和进程生命周期。稳态有三个进程，面板关闭后无需管理器继续运行。模块不安装管理 APK、常驻网页服务器、独立守护程序副本或定时扫描服务。
 
