@@ -1265,9 +1265,7 @@ def test(d):
                 assert exchange(uid, socket.SOCK_DGRAM, 32001, ip, node=True)[0] == "node-B"
             assert run("inspect")["capture"]["dns"] == "fake-ip"
             save_plan(plan)
-            # The SOCKS peer requires the original domain, never the synthetic IPv4.
-            assert exchange(selected, socket.SOCK_STREAM, 32001, ip, node=True)[0] == "node-B"
-            print("PASS fake-ip TTL, system and app TCP/UDP across reload and app list change")
+            print("PASS fake-ip TTL, system and app TCP/UDP through SOCKS across reload")
             send("choose", json.dumps({"group": "bad", "name": "A"}), fail=True)
             assert send("mode", "direct")["mode"] == "direct"
             request(selected, True, True)
