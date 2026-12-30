@@ -20,6 +20,7 @@ java -ea -cp "$tmp/classes:$tmp/test" io.github.besire.concord.BridgeTest
 jar uf "$tmp/base.apk" -C "$tmp" classes.dex
 name=Concord-$version
 "$tools/zipalign" -f 4 "$tmp/base.apk" "work/$name-unsigned.apk"
+set +x
 if [[ -n "${CFR_APK_KEYSTORE_BASE64:-}" ]]; then
   printf %s "$CFR_APK_KEYSTORE_BASE64" | base64 --decode > "$tmp/key.p12"
   "$tools/apksigner" sign --ks "$tmp/key.p12" --ks-pass env:CFR_APK_PASSWORD \
