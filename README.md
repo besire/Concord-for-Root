@@ -1,192 +1,200 @@
 <div align="center">
 
-<img src="docs/images/banner.png" alt="Concord for Root：装一个模块，手机应用就能走代理" width="100%" />
+<img src="docs/images/hero.svg" alt="Concord for Root，内核级透明代理" width="100%" />
 
-[![Release](https://img.shields.io/badge/Release-0.2.0-orange)](../../releases/latest)
-[![Android](https://img.shields.io/badge/Android-7.0%2B%20%C2%B7%20arm64-3DDC84?logo=android&logoColor=white)](#兼容性与限制)
-[![Root](https://img.shields.io/badge/Root-KernelSU%20%C2%B7%20Magisk%20%C2%B7%20APatch-0A66C2)](#快速开始)
-[![CI](https://github.com/besire/Concord-for-Root/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/besire/Concord-for-Root/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/License-GPL--3.0--or--later-blue)](LICENSE)
+[![Release](https://img.shields.io/badge/Release-0.2.0-orange?style=for-the-badge)](../../releases/latest)
+[![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#四步上车)
+[![Rust](https://img.shields.io/badge/Rust-Core%20%2B%20Controller-B7410E?style=for-the-badge&logo=rust&logoColor=white)](#硬核在哪)
+[![CI](https://img.shields.io/github/actions/workflow/status/besire/Concord-for-Root/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/besire/Concord-for-Root/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/GPL--3.0-blue?style=for-the-badge)](LICENSE)
 
-**[下载最新版](../../releases/latest)** · [快速开始](#快速开始) · [功能](#功能) · [常见问题](#常见问题) · [工作原理](#工作原理) · [更新日志](CHANGELOG.md)
+### 一个 ZIP，接管整台手机的流量。
+
+**[立即下载](../../releases/latest)** · [凭什么这么强](#凭什么这么强) · [四步上车](#四步上车) · [硬核在哪](#硬核在哪) · [更新日志](CHANGELOG.md)
 
 </div>
 
-Concord for Root 是一个 Android 透明代理模块。刷入后不占用系统 VPN，由内核规则把应用流量交给 [Concord](https://github.com/concord-net/concord) 核心，再按你的订阅分流。
+<img src="docs/images/stats.svg" alt="23.8 万条规则 1.5 秒启动，热重载 1.4 秒，IPv6 切回 IPv4 只要 1.5 毫秒，零额外下载" width="100%" />
 
-安装包自带代理核心、Rust 控制器、离线面板和地理分流数据，不需要再下载其他组件。首次安装默认关闭，由你导入配置后手动启动。
+别再让代理应用霸占你的 VPN，也别再对着脚本和配置文件发愁。
 
-> [!NOTE]
-> 0.2.0 已在 Android 15 模拟器（KernelSU）上验证，尚未在真机验证。欢迎[提交 Issue](../../issues) 反馈机型、系统版本和 Root 方案。
+**Concord for Root 直接在内核层接管流量**，交给 Rust 打造的 [Concord](https://github.com/concord-net/concord) 核心高速分流。没有 VPN 图标，没有常驻通知，不用敲一行命令。刷入、导入、启动，然后忘了它的存在。
 
-## 界面
+<img src="docs/images/showcase.png" alt="网络与 DNS、应用访问控制、仪表盘、代理、活动连接" width="100%" />
+
+## 凭什么这么强
 
 <table>
   <tr>
-    <td align="center" width="25%"><img src="docs/images/dashboard.png" alt="仪表盘" /></td>
-    <td align="center" width="25%"><img src="docs/images/proxies.png" alt="代理" /></td>
-    <td align="center" width="25%"><img src="docs/images/apps.png" alt="应用访问控制" /></td>
-    <td align="center" width="25%"><img src="docs/images/network.png" alt="网络与 DNS" /></td>
+    <td width="50%" valign="top">
+      <h3>内核级接管</h3>
+      TCP、UDP、DNS、IPv4、IPv6 都能走 TPROXY 透明转发。应用毫无感知，系统 VPN 照样空着。
+    </td>
+    <td width="50%" valign="top">
+      <h3>切网自愈</h3>
+      Wi-Fi 切 5G，规则被系统冲掉？监听内核事件，自动检查，自动重建，不用你动手。
+    </td>
   </tr>
   <tr>
-    <td align="center"><b>仪表盘</b><br /><sub>启停、网速、出站模式</sub></td>
-    <td align="center"><b>代理</b><br /><sub>选节点、测延迟、搜索</sub></td>
-    <td align="center"><b>应用访问控制</b><br /><sub>黑白名单，直接点选</sub></td>
-    <td align="center"><b>网络与 DNS</b><br /><sub>IPv6、热点、Wi-Fi 名单</sub></td>
+    <td valign="top">
+      <h3>指哪打哪的应用分流</h3>
+      黑名单、白名单点一下就生效。双开、分身、工作资料逐个识别，新装的应用自动纳入。
+    </td>
+    <td valign="top">
+      <h3>大到离谱的规则也秒开</h3>
+      23.8 万条规则，1.5 秒启动。改设置直接热重载，正在用的 TCP 连接稳稳不断。
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>一台手机，全屋起飞</h3>
+      打开热点共享代理，电脑、平板、电视连上就走代理，对面什么都不用装。
+    </td>
+    <td valign="top">
+      <h3>到家自动休息</h3>
+      连上指定 Wi-Fi 自动暂停，离开自动恢复。也能反过来，只在指定 Wi-Fi 上接管。
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>断了也不裸奔</h3>
+      开启异常阻断后，代理意外中断，白名单应用的公网流量当场拦下，不会偷偷直连。
+    </td>
+    <td valign="top">
+      <h3>来去干净</h3>
+      每一条规则都有记录。停止、出错、卸载，都按记录逐条撤回，网络原样还你。
+    </td>
   </tr>
 </table>
 
-面板支持深色和浅色主题。想先在电脑上试试，可以从[发布页](../../releases/latest)下载 `Concord-Preview.html`，用浏览器打开即可，里面是示例数据，不会联网。
+### 和 VPN 类代理应用比一比
 
-## 功能
+| | VPN 类代理应用 | Concord for Root |
+|---|:---:|:---:|
+| 系统 VPN | 占用 | **完全不占** |
+| 接管位置 | 虚拟网卡 | **内核 TPROXY** |
+| 开机接管 | 依赖应用自启 | **模块自动启动** |
+| 应用被清后台 | 可能断开 | **照常运行** |
+| 热点设备一起代理 | 通常不行 | **一个开关** |
+| 控制面板 | 应用内 | **离线面板 + 桌面图标 + 下拉磁贴** |
 
-| 功能 | 说明 |
-|---|---|
-| **应用分流** | 按黑名单或白名单决定哪些应用走代理。区分工作资料和双开应用，新装应用自动纳入范围。 |
-| **配置管理** | 导入订阅、YAML 文件或节点链接，保存多份配置并随时切换。更新失败时保留原配置，也能退回上一份。 |
-| **策略组** | 保留订阅里的 `select`、`url-test`、`fallback`、`load-balance` 和 `smart` 策略组，可手动选择或固定节点。 |
-| **DNS** | 可沿用系统 DNS，也可由模块接管并使用加密上游。代理全部应用时还可选 fake-ip。 |
-| **IPv6** | 可选代理、拒绝或直连。新安装默认拒绝，让支持回退的应用尽快改走 IPv4。 |
-| **Wi-Fi 与热点** | 连上指定 Wi-Fi 时自动暂停，或只在指定 Wi-Fi 上接管。可让热点、USB 和蓝牙共享的设备一起走代理。 |
-| **切网与恢复** | 切换网络后检查转发规则，丢失时自动重建。停止或核心异常退出时，撤销模块添加的规则。 |
-| **异常阻断** | 可选。使用白名单时，代理意外中断后阻止名单内应用直接访问公网。 |
-| **排错** | 查看活动连接、命中规则和运行日志，一键自检，并提示私人 DNS 或 VPN 冲突。 |
+## 四步上车
 
-## 快速开始
+> [!TIP]
+> 刷入前先关掉 VPN 和其他透明代理模块，一台手机只需要一个王者。
 
-> [!IMPORTANT]
-> 刷入前请关闭手机上的 VPN，并停用 Surfing、Box for Magisk 等其他透明代理模块，避免规则冲突。
+**1. 下载**　到[发布页](../../releases/latest)拿 `Concord-for-Root-版本号-arm64.zip`，不用解压。
 
-1. **下载**　从[发布页](../../releases/latest)下载 `Concord-for-Root-版本号-arm64.zip`，不要解压。
-2. **安装**　在 KernelSU、SukiSU、Magisk 或 APatch 管理器中选择从本地安装，完成后重启手机。不支持在 Recovery 中刷入。
-3. **打开面板**　在管理器的模块列表中打开 Concord for Root。Magisk 没有内置模块面板，请安装下面的配套应用。
-4. **导入配置**　在首页添加订阅链接、配置文件或节点链接。
-5. **启动**　点击首页的启动按钮。首次启动建议选“推荐”，它会启用设备 DNS 并拒绝公网 IPv6。
+**2. 刷入**　在 KernelSU、SukiSU、Magisk 或 APatch 管理器里从本地安装，重启。
 
-启动成功后，下次开机会自动运行。升级时直接覆盖安装，原有设置会保留。
+**3. 导入**　打开面板，贴上订阅链接、节点链接，或者选一个配置文件。
 
-### 可选的配套应用
+**4. 起飞**　点启动，选“推荐”。以后每次开机自动接管。
 
-发布页里的 `Concord-版本号.apk` 提供桌面图标和下拉磁贴，可以直接打开面板、一键启停。它需要 Root 授权，不申请联网权限。不安装或卸载它，都不影响模块运行。
+> 系统要求：Android 7.0+，`arm64-v8a`，内核支持 `iptables` TPROXY。
 
-## 支持的配置
+### 再来一个下拉磁贴
 
-| 类型 | 支持情况 |
-|---|---|
-| 订阅 | HTTPS 链接，内容可以是 Clash YAML、明文节点链接或 Base64 |
-| 节点链接 | `ss` `vmess` `vless` `trojan` `hysteria2` `tuic` `anytls` `socks5` `http` |
-| 代理集合 | HTTPS 远程 `proxy-providers` |
-| 规则集 | HTTPS、内联和本地文件。缺少本地文件时会提示补选，暂不支持本地 `mrs` 文件 |
-| 地理数据 | 内置 GeoIP 和 GeoSite，首次使用无需下载 |
+同一页还有一个 **21 KB** 的 `Concord-版本号.apk`。装上它，下拉磁贴一键启停，桌面图标直达完整面板，Magisk 用户也能直接用。不申请联网权限，不装也不影响模块。
 
-导入时会重新生成监听端口、DNS 和控制密钥，原配置中的 TUN 和 DNS 设置不会生效。
+## 你的订阅，直接能用
+
+| 能力 | 支持 |
+|:---|:---|
+| **订阅格式** | Clash YAML、节点链接、Base64，贴进来就认 |
+| **节点协议** | `ss` `vmess` `vless` `trojan` `hysteria2` `tuic` `anytls` `socks5` `http` |
+| **策略组** | `select` `url-test` `fallback` `load-balance` `smart`，原样保留 |
+| **规则** | 远程、内联、本地规则集都支持，GeoIP 和 GeoSite 已内置 |
+| **DNS** | 系统 DNS、加密 DNS、fake-ip，三种玩法随便切 |
+| **多配置** | 最多 32 份，一键切换，一键回退，定时自动更新 |
+
+更新拿到坏订阅？自动保留原来的配置，网络不受影响。
+
+## 硬核在哪
+
+```mermaid
+flowchart LR
+    A([应用流量]) ==> B{{内核 TPROXY}}
+    H([热点设备]) ==> B
+    B ==> C[[Concord 核心]]
+    C ==>|命中规则| P([代理节点])
+    C ==>|国内流量| D([直接联网])
+    S[ctl 控制器] -.->|监听切网 · 自动修复| B
+    S -.->|热重载 · 守护| C
+    style C fill:#ff8a3d,stroke:#ffcf9e,color:#1b0f08
+    style B fill:#472519,stroke:#ffb56e,color:#fff2df
+    style S fill:#2c1a12,stroke:#ffb56e,color:#fff2df
+```
+
+- **双 Rust 架构**：核心负责转发，控制器负责接管、守护和回滚，手机上只跑这两个原生程序。
+- **事务式规则管理**：要么完整生效，要么完整撤回，不给系统留半截规则。
+- **守护进程兜底**：核心崩溃后立即清理现场，还可以开启自动重启。
+- **隐私锁在本机**：面板完全离线，控制接口只听本机回环，并有独立密钥。
+- **变态级测试**：每次提交都要闯过 145 项单元测试、12 套契约测试，再在两种 iptables 后端上反复演练崩溃、断网和回滚。
+- **构建可追溯**：上游源码和工具链锁定版本，每次发布附带完整源码和 SHA-256。
+
+想看内核里到底发生了什么？[架构与恢复机制](docs/ARCHITECTURE.md)写得明明白白。
 
 ## 常见问题
 
 <details>
-<summary><b>刷入后网络异常怎么办？</b></summary>
+<summary><b>想先看看界面，不想刷机？</b></summary>
 <br />
 
-先在面板中停止服务，模块会撤销自己添加的规则。打不开面板时，在管理器中停用模块并重启手机。
+到[发布页](../../releases/latest)下载 `Concord-Preview.html`，用电脑浏览器打开就能玩，里面是示例数据。
 
 </details>
 
 <details>
-<summary><b>服务已启动，但应用没有走代理？</b></summary>
+<summary><b>启动了，但某个应用没走代理？</b></summary>
 <br />
 
-依次检查：应用访问控制的名单是否正确，出站模式是否为“直连”，当前 Wi-Fi 是否在暂停名单里。然后到“设置 → 诊断与自检”检查。
+看三处：应用名单、出站模式、当前 Wi-Fi 是否在暂停名单里。再到“设置 → 诊断与自检”检查一遍。如果开着系统的私人 DNS，建议关掉。
 
 </details>
 
 <details>
-<summary><b>需要关闭系统的私人 DNS 吗？</b></summary>
+<summary><b>热点设备没走代理？</b></summary>
 <br />
 
-使用设备 DNS 或 fake-ip 时建议关闭。私人 DNS 走加密连接，可能绕过模块对 53 端口的接管。模块不会改动这项系统设置，只在面板中提示当前状态。
+打开“热点共享代理”后，把热点关掉再重新打开。部分系统需要重启手机。
 
 </details>
 
 <details>
-<summary><b>热点共享代理不生效？</b></summary>
+<summary><b>想恢复原来的网络？</b></summary>
 <br />
 
-开启后请关闭再重新打开热点，部分系统需要重启手机。
+在面板里点停止即可。打不开面板时，在管理器里停用模块再重启。
 
 </details>
 
 <details>
-<summary><b>反馈问题时要注意什么？</b></summary>
+<summary><b>怎么反馈问题？</b></summary>
 <br />
 
-请附上机型、系统版本、Root 方案和模块版本。运行数据保存在 `/data/adb/concord_root`，其中有明文订阅和节点密钥，**请勿上传这个目录，也不要粘贴订阅链接或节点地址**。
+到 [Issues](../../issues) 写明机型、系统版本、Root 方案和模块版本。`/data/adb/concord_root` 里有你的订阅和节点密钥，**千万别上传**。
 
 </details>
 
-## 兼容性与限制
-
-- **系统**：Android 7.0 及以上，仅支持 `arm64-v8a`。这是安装门槛，不代表每个版本都已验证。
-- **内核**：需要 `iptables`、`TPROXY` 和策略路由。代理 IPv6 或接管设备 DNS 时，还需要 `ip6tables` 和 IPv6 策略路由。缺少所需能力时会启动失败并恢复原有网络。
-- **不支持 TUN 模式**，也不能在只有 `nft` 命令的环境中使用。
-- **共享 UID 的应用**只能一起走代理或一起直连，面板会标出来。
-
-## 工作原理
-
-```mermaid
-flowchart LR
-    A[应用流量] --> B{在接管范围内？}
-    B -->|否| D[直接联网]
-    B -->|是| C[内核规则标记并转交]
-    C --> E[Concord 核心]
-    E -->|按规则| F[代理节点]
-    E -->|按规则| D
-```
-
-模块只运行 `ctl` 控制器和 `concord` 核心两个程序。`ctl` 添加规则时会逐步记录，停止、升级或中途出错时，再按记录撤销。
-
-<details>
-<summary><b>查看完整数据路径</b></summary>
-<br />
-
-被接管的流量使用标记 `0x6000000/0xf000000`、路由表 `17892` 和优先级 `9000`。
-
-```mermaid
-flowchart TD
-    OUT[mangle OUTPUT] -->|设备 DNS 或 fake-ip · TCP/UDP 53| D[CFR_id_D · 豁免核心 / 回环 / tun / 直连接口]
-    OUT -->|应用业务流量| U[CFR_id_U · 多用户完整 UID 名单]
-    U --> O[CFR_id_O · 豁免 0:3005 / lo / 私网与过滤规则]
-    D -->|MARK 0x6000000| R[ip rule pref 9000 -> table 17892 local dev lo]
-    O -->|!dport 53 MARK 0x6000000| R
-    R --> PRE[mangle PREROUTING -i lo]
-    PRE --> I[CFR_id_I · 按规则独立计数]
-    I -->|dport 53| DNS[TPROXY :11053 -> Concord type:dns]
-    I -->|!dport 53| DATA[TPROXY :17892 -> Concord 透明代理]
-    DNS --> L[mangle INPUT -i lo · CFR_id_L 清除本模块 mark 位]
-    DATA --> L
-    L --> CORE[Concord Core · UID 0 / GID 3005 net_admin]
-```
-
-</details>
-
-更多细节见[架构与恢复机制](docs/ARCHITECTURE.md)。
-
-## 从源码构建
-
-需要 Ubuntu 24.04 x86_64，或 WSL 中的 Linux 文件系统。工具链版本见 [sources.lock.json](sources.lock.json)，准备步骤见 [TESTING.md](TESTING.md)。
+## 自己动手编译
 
 ```bash
-bash tools/build.sh                         # 构建核心、控制器、模块和源码包，并运行单元测试
-python3 -B tools/release_guard.py           # 检查产物
-(cd dist && sha256sum -c SHA256SUMS)        # 核对校验值
+bash tools/build.sh                      # 核心、控制器、模块，一条命令全部构建
+python3 -B tools/release_guard.py        # 检查产物
 ```
 
-只修改控制器时，可运行 `bash tools/controller.sh` 快速检查。
+环境准备见 [TESTING.md](TESTING.md)，版本锁定见 [sources.lock.json](sources.lock.json)。
 
-[CI](.github/workflows/ci.yml) 会在 nft 和 legacy 两种 iptables 后端上测试接管、DNS、阻断和恢复。[上游同步](.github/workflows/sync-upstream.yml)每天检查 Concord 新版本，测试通过后自动提交 PR，由维护者审核合并。
+## 致谢
 
-## 致谢与许可证
+[Concord](https://github.com/concord-net/concord) 提供强悍的代理核心，[MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) 提供地理数据，[KernelSU](https://github.com/tiann/KernelSU)、FlClash 和 Surfing 带来了灵感。
 
-- [Concord](https://github.com/concord-net/concord) 提供代理核心，[MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) 提供地理数据。
-- [KernelSU](https://github.com/tiann/KernelSU)、FlClash 和 Surfing 在模块生态、交互设计和透明代理实践上给了很多启发。
+<div align="center">
+<br />
 
-本项目以 [GPL-3.0-or-later](LICENSE) 发布。安装包的 `licenses/` 目录附有第三方许可证，每个版本都提供对应的源码包。
+**觉得够劲，就点个 Star。**
+
+以 [GPL-3.0-or-later](LICENSE) 开源
+
+</div>

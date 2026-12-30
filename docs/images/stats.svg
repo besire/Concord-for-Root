@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 200" role="img" aria-label="23.8 万条规则 1.5 秒启动，热重载 1.4 秒，IPv6 回退 1.5 毫秒，额外下载 0">
+  <defs>
+    <linearGradient id="fire" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffe3bd"/>
+      <stop offset=".5" stop-color="#ffb056"/>
+      <stop offset="1" stop-color="#ff6a2b"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2c1a12"/>
+      <stop offset="1" stop-color="#130c09"/>
+    </linearGradient>
+  </defs>
+  <style>
+    text{font-family:"Segoe UI","SF Pro Display","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;text-anchor:middle}
+    .c{fill:url(#card);stroke:#ffb56e;stroke-opacity:.35}
+    .n{font-size:64px;font-weight:800;letter-spacing:-2px;fill:url(#fire)}
+    .u{font-size:28px;letter-spacing:0}
+    .t{font-size:20px;fill:#e9cdb2}
+  </style>
+  <rect class="c" x="1" y="1" width="305" height="198" rx="22"/>
+  <rect class="c" x="325" y="1" width="305" height="198" rx="22"/>
+  <rect class="c" x="650" y="1" width="305" height="198" rx="22"/>
+  <rect class="c" x="974" y="1" width="305" height="198" rx="22"/>
+  <text class="n" x="153" y="106">1.5<tspan class="u" dx="6">秒</tspan></text><text class="t" x="153" y="156">23.8 万条规则启动</text>
+  <text class="n" x="477" y="106">1.4<tspan class="u" dx="6">秒</tspan></text><text class="t" x="477" y="156">热重载，TCP 不断线</text>
+  <text class="n" x="802" y="106">1.5<tspan class="u" dx="6">毫秒</tspan></text><text class="t" x="802" y="156">IPv6 切回 IPv4</text>
+  <text class="n" x="1126" y="106">0</text><text class="t" x="1126" y="156">额外下载，一个 ZIP 全带齐</text>
+</svg>

@@ -94,11 +94,9 @@ controller/src/wire/lexical.rs
 dist/build.json
 docs/ARCHITECTURE.md
 docs/COMPATIBILITY.md
-docs/images/apps.png
-docs/images/banner.png
-docs/images/dashboard.png
-docs/images/network.png
-docs/images/proxies.png
+docs/images/hero.svg
+docs/images/showcase.png
+docs/images/stats.svg
 module/action.sh
 module/bridge.sh
 module/customize.sh

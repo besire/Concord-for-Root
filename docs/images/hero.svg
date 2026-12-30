@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1280 600" role="img" aria-label="Concord for Root，内核级透明代理">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="58%" r="75%">
+      <stop offset="0" stop-color="#4a2716"/>
+      <stop offset=".45" stop-color="#1e120d"/>
+      <stop offset="1" stop-color="#0a0706"/>
+    </radialGradient>
+    <linearGradient id="fire" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffe3bd"/>
+      <stop offset=".5" stop-color="#ffb056"/>
+      <stop offset="1" stop-color="#ff6a2b"/>
+    </linearGradient>
+    <linearGradient id="beam" gradientUnits="userSpaceOnUse" x1="190" y1="0" x2="1090" y2="0">
+      <stop offset="0" stop-color="#ffe3bd"/>
+      <stop offset=".5" stop-color="#ffb056"/>
+      <stop offset="1" stop-color="#ff6a2b"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#ff9a45" stop-opacity=".75"/>
+      <stop offset="1" stop-color="#ff9a45" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#ffb56e" stroke-opacity=".07"/>
+    </pattern>
+    <path id="a1" d="M190 330C360 330 420 420 640 420"/>
+    <path id="a2" d="M190 420H640"/>
+    <path id="a3" d="M190 510C360 510 420 420 640 420"/>
+    <path id="b1" d="M640 420C860 420 920 330 1090 330"/>
+    <path id="b2" d="M640 420H1090"/>
+    <path id="b3" d="M640 420C860 420 920 510 1090 510"/>
+  </defs>
+  <style>
+    text{font-family:"Segoe UI","SF Pro Display","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+    .wire{fill:none;stroke:#ffb56e;stroke-opacity:.2;stroke-width:2}
+    .flow{fill:none;stroke:url(#beam);stroke-width:3;stroke-linecap:round;stroke-dasharray:26 174;animation:run 1.6s linear infinite}
+    .f2{animation-duration:1.15s}.f3{animation-duration:1.9s}
+    .pulse{transform-origin:640px 420px;animation:pulse 2.4s ease-in-out infinite}
+    .ring{fill:none;stroke:#ffb56e;stroke-width:2;transform-origin:640px 420px;animation:ring 2.4s ease-out infinite}
+    .r2{animation-delay:1.2s}
+    .chip{fill:#1d1411;stroke:#ffb56e;stroke-opacity:.4}
+    .label{font-size:19px;font-weight:600;fill:#ffe9d0;text-anchor:middle}
+    @keyframes run{from{stroke-dashoffset:200}to{stroke-dashoffset:0}}
+    @keyframes pulse{50%{transform:scale(1.18)}}
+    @keyframes ring{from{transform:scale(.6);opacity:.8}to{transform:scale(1.9);opacity:0}}
+    @media (prefers-reduced-motion:reduce){.flow,.pulse,.ring{animation:none}}
+  </style>
+
+  <rect width="1280" height="600" rx="24" fill="url(#bg)"/>
+  <rect width="1280" height="600" rx="24" fill="url(#grid)"/>
+
+  <text x="640" y="128" text-anchor="middle" font-size="92" font-weight="800" letter-spacing="-3" fill="url(#fire)">Concord for Root</text>
+  <text x="640" y="192" text-anchor="middle" font-size="34" font-weight="600" fill="#fff2df">内核级透明代理，刷进去就是满血</text>
+  <text x="640" y="236" text-anchor="middle" font-size="20" letter-spacing="3" fill="#d9b494">RUST 核心 · 双栈 TPROXY · 离线面板 · 不占 VPN</text>
+
+  <g class="wire"><use xlink:href="#a1"/><use xlink:href="#a2"/><use xlink:href="#a3"/><use xlink:href="#b1"/><use xlink:href="#b2"/><use xlink:href="#b3"/></g>
+  <use class="flow" xlink:href="#a1"/><use class="flow f2" xlink:href="#a2"/><use class="flow f3" xlink:href="#a3"/>
+  <use class="flow f3" xlink:href="#b1"/><use class="flow f2" xlink:href="#b2"/><use class="flow" xlink:href="#b3"/>
+
+  <circle class="pulse" cx="640" cy="420" r="150" fill="url(#glow)"/>
+  <circle class="ring" cx="640" cy="420" r="80"/>
+  <circle class="ring r2" cx="640" cy="420" r="80"/>
+  <g transform="translate(574 354) scale(2.75)">
+    <path fill="#472519" stroke="#ffb56e" stroke-opacity=".6" stroke-width=".6" d="M14,2H34Q46,2 46,14V34Q46,46 34,46H14Q2,46 2,34V14Q2,2 14,2Z"/>
+    <path fill="#ffb56e" d="M37,15A16,16 0,1 0,37 33L31.5,29A9,9 0,1 1,31.5 19Z"/>
+    <path fill="#fff2df" d="M28,16L21,25H26L25,32L33,22H28Z"/>
+  </g>
+
+  <g>
+    <rect class="chip" x="70" y="304" width="150" height="52" rx="26"/><text class="label" x="145" y="337">应用</text>
+    <rect class="chip" x="70" y="394" width="150" height="52" rx="26"/><text class="label" x="145" y="427">双开 · 分身</text>
+    <rect class="chip" x="70" y="484" width="150" height="52" rx="26"/><text class="label" x="145" y="517">热点设备</text>
+    <rect class="chip" x="1060" y="304" width="150" height="52" rx="26"/><text class="label" x="1135" y="337">代理节点</text>
+    <rect class="chip" x="1060" y="394" width="150" height="52" rx="26"/><text class="label" x="1135" y="427">智能策略组</text>
+    <rect class="chip" x="1060" y="484" width="150" height="52" rx="26"/><text class="label" x="1135" y="517">国内直连</text>
+  </g>
+</svg>

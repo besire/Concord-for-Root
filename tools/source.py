@@ -59,7 +59,7 @@ def candidates():
         ("companion/res/drawable", {".xml"}),
         ("companion/src", {".java"}),
         ("companion/test", {".java"}),
-        ("docs/images", {".png"}),
+        ("docs/images", {".png", ".svg"}),
         ("module", {".sh", ".prop"}),
         ("module/webroot", {".js", ".html", ".css"}),
         ("tools", {".py", ".js", ".sh"}),
