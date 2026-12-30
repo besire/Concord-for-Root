@@ -80,11 +80,12 @@
 ### 2. 刷入并重启
 在 KernelSU / SukiSU、Magisk 或 APatch 管理器中安装 ZIP 并重启手机。按 [Magisk 官方安装规范](https://topjohnwu.github.io/Magisk/guides.html#magisk-module-installer)，管理器安装无需 `META-INF`，此包不支持 recovery 刷入。
 - 安装或升级会把 `geoip.metadb` 和 `GeoSite.dat` 移到 `/data/adb/concord_root/runtime/`，首次使用 GEOIP、GEOSITE 规则无需从 GitHub 下载这两份数据。
-- Magisk 本身不提供模块 WebUI。导入和管理配置需使用兼容的第三方 WebUI 应用。
+- 可选安装同一发布页的 `Concord-版本号.apk`。给 Concord 授予 Root 权限后，从桌面打开模块面板，在系统快捷设置中添加 Concord 磁贴即可查看状态、一键启停。APK 读取已安装应用的名称和图标，不申请联网权限。卸载 APK 不影响模块。
+- Magisk 本身不提供模块 WebUI，可以使用上述 APK 或兼容的第三方 WebUI 应用。
 - 配置就绪后，可用管理器的操作按钮执行 `action.sh`。服务已运行时停止，否则启动，结果以一行中文显示。
 
 ### 3. 导入配置并启动
-1. 用管理器或第三方 WebUI 应用打开 **Concord for Root**。
+1. 从 Concord 桌面图标、管理器或第三方 WebUI 应用打开 **Concord for Root**。
 2. 在首页或「配置」页导入订阅链接（HTTPS）、配置文件或节点链接；
 3. 按需进入「应用访问控制」配置白名单或黑名单，或在「设置 → 网络与 DNS」开启 **设备 DNS** 与 **同时代理 IPv6**。
 4. 返回首页点击启动，进入「设置 → 诊断与自检」确认内核计数增长与回环自检通过即可日用。

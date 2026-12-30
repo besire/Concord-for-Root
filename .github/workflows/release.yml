@@ -27,6 +27,11 @@ jobs:
           version=$(sed -n 's/^version=//p' module/module.prop)
           [[ -n "$version" && "$TAG" == "v$version" ]]
       - uses: ./.github/actions/build
+      - name: Build optional companion
+        env:
+          CFR_APK_KEYSTORE_BASE64: ${{ secrets.CFR_APK_KEYSTORE_BASE64 }}
+          CFR_APK_PASSWORD: ${{ secrets.CFR_APK_PASSWORD }}
+        run: bash tools/companion.sh
       - name: Publish verified artifacts
         env:
           GH_TOKEN: ${{ github.token }}
@@ -35,13 +40,19 @@ jobs:
           case "$TAG" in
             *-alpha*|*-beta*|*-rc*) flags+=(--prerelease) ;;
           esac
+          attachments=()
+          apk="Concord-${TAG#v}.apk"
+          if [[ -f work/$apk ]]; then
+            (cd work && sha256sum -c "$apk.sha256")
+            attachments+=("../work/$apk" "../work/$apk.sha256")
+          fi
           cd dist
           sha256sum -c SHA256SUMS
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Concord for Root $TAG" "${flags[@]}" \
             --notes-file ../CHANGELOG.md \
             Concord-for-Root-*-arm64.zip Concord-for-Root-*-source.zip \
-            Concord-Preview.html SHA256SUMS build.json
+            Concord-Preview.html SHA256SUMS build.json "${attachments[@]}"
       - name: Update module channel on main
         env:
           GH_TOKEN: ${{ github.token }}
