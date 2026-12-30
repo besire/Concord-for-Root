@@ -1,6 +1,6 @@
 {
-  "version": "0.2.0-beta.2",
-  "versionCode": 11,
-  "zipUrl": "https://github.com/besire/Concord-for-Root/releases/download/v0.2.0-beta.2/Concord-for-Root-0.2.0-beta.2-arm64.zip",
-  "changelog": "https://raw.githubusercontent.com/besire/Concord-for-Root/v0.2.0-beta.2/CHANGELOG.md"
+  "version": "0.2.0",
+  "versionCode": 12,
+  "zipUrl": "https://github.com/besire/Concord-for-Root/releases/download/v0.2.0/Concord-for-Root-0.2.0-arm64.zip",
+  "changelog": "https://raw.githubusercontent.com/besire/Concord-for-Root/v0.2.0/CHANGELOG.md"
 }
