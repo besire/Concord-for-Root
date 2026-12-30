@@ -280,6 +280,8 @@ fn bypass_includes_clat_interfaces() {
     let mobile = filter.selectors(false);
     assert!(mobile.iter().any(|s| s == "-o v4-rmnet+"));
     assert!(mobile.iter().any(|s| s == "-o v4-ccmni+"));
+    assert!(mobile.iter().any(|s| s == "-o v4-pdp+"));
+    assert!(mobile.iter().any(|s| s == "-o v4-wwan+"));
     assert!(!mobile.iter().any(|s| s == "-o v4-wlan+"));
     let wifi = Bypass {
         no_wifi: true,

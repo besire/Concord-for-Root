@@ -425,7 +425,7 @@ def exchange(
     """Issue one fresh TCP/UDP request. Record what the peer actually saw."""
     os.seteuid(uid)
     try:
-        s = socket.socket(type=st)
+        s = socket.socket(socket.AF_INET6 if ":" in dst else socket.AF_INET, st)
     finally:
         os.seteuid(0)
     with s:
@@ -1072,6 +1072,8 @@ def test(d):
         if initial[-2]:  # ip6tables filter
             assert save_plan(reject)["capture"]["rejectIpv6"]
             reject6(selected)
+            for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+                assert exchange(selected, kind, 53, "2001:db8:20::2")[0] == "192.0.2.37"
             request6(other, False)
             request6(selected, False, "fd00:20::2")
             request(selected, True, True)
@@ -1226,6 +1228,7 @@ def test(d):
             ip, _ = exchange(0, socket.SOCK_DGRAM, 53, hosts=True)
             assert ip.startswith("198.19."), ip
             reject6(selected)
+            assert exchange(selected, socket.SOCK_DGRAM, 53, "2001:db8:20::2", hosts=True)[0] == ip
             for uid in (0, selected):
                 assert exchange(uid, socket.SOCK_STREAM, 32001, ip, node=True)[0] == "node-B"
             # UDP needs a real address at the SOCKS relay. Keep the original
@@ -1235,7 +1238,9 @@ def test(d):
                 assert exchange(uid, socket.SOCK_DGRAM, 32001, ip, node=True)[0] == "node-B"
             assert run("inspect")["capture"]["dns"] == "fake-ip"
             save_plan(plan)
-            print("PASS fake-ip TTL, system and app TCP/UDP through SOCKS across reload")
+            # The SOCKS peer requires the original domain, never the synthetic IPv4.
+            assert exchange(selected, socket.SOCK_STREAM, 32001, ip, node=True)[0] == "node-B"
+            print("PASS fake-ip TTL, system and app TCP/UDP across reload and app list change")
             send("choose", json.dumps({"group": "bad", "name": "A"}), fail=True)
             assert send("mode", "direct")["mode"] == "direct"
             request(selected, True, True)

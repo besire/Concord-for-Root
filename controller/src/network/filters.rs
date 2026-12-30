@@ -167,7 +167,9 @@ impl Bypass {
                     "-o ccmni+",
                     "-o v4-ccmni+",
                     "-o pdp+",
+                    "-o v4-pdp+",
                     "-o wwan+",
+                    "-o v4-wwan+",
                 ]
                 .map(String::from),
             );

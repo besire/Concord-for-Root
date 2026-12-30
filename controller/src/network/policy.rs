@@ -208,6 +208,10 @@ pub(super) fn policy(target: &Target, id: &str) -> Vec<Operation> {
         ops.push(FILTER6.firewall("-N", &users, ""));
         ops.push(FILTER6.firewall("-N", &out, ""));
         ops.push(FILTER6.users(id, target));
+        if !target.dns.is_empty() {
+            // filter OUTPUT can still see the original interface after _D marked DNS for lo.
+            ops.push(FILTER6.firewall("-A", &out, &format!("-m mark --mark {MARK} -j RETURN")));
+        }
         bypass(target, FILTER6, &out, &mut ops);
         ops.push(FILTER6.firewall("-A", &out, "-p tcp -j REJECT --reject-with tcp-reset"));
         ops.push(FILTER6.firewall("-A", &out, "-j REJECT --reject-with icmp6-port-unreachable"));
