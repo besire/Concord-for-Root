@@ -14,7 +14,7 @@ final class Bridge {
         "status|backup|sample|start|stop|rollback|probe|inspect|wifi-list|wifi-current|apps|groups"
         + "|connections|restart|reload|flush-dns|pause|resume|restore|history|clear-history|checks|log-tail"
         + "|(?:add|sync|activate|remove|fetch|import|access|discard|choose|unfix|mode|delay"
-        + "|group-delay|preferences|restore-settings|edit|rules|override|disconnect|unwatch) " + ID
+        + "|group-delay|preferences|restore-settings|edit|rules|rule-file|override|disconnect|unwatch) " + ID
         + "|append " + ID + " [A-Za-z0-9+/]{2,32768}={0,2}");
 
     static boolean allowed(String command) {
