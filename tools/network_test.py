@@ -162,6 +162,7 @@ def system_tools(d):
     script.write_text(
         """#!/bin/sh
 case "$*" in
+  "device_config "*) shift; exec /system/bin/cmd-device_config "$@" ;;
   "user list")
     if [ -f /run/inspect-fault ]; then /bin/sh /run/inspect-fault || exit 1; fi
     echo "UserInfo{0:test:0}" ;;
@@ -835,7 +836,8 @@ def tether_test(d, runtime, save_plan, plan, snapshot):
     from recovery_test import wait_until
 
     run, _, _, _, home, _, _ = runtime
-    for tool in ("settings", "device_config"):
+    # Android 12 can expose only "cmd device_config", without the wrapper.
+    for tool in ("settings", "cmd-device_config"):
         script = d / "system/bin" / tool
         script.write_text(
             """#!/bin/sh
@@ -882,6 +884,8 @@ fi
         execute(*ns, "ip", "addr", "add", "192.168.66.2/24", "dev", "client0")
         execute(*ns, "ip", "link", "set", "client0", "up")
         execute(*ns, "ip", "route", "add", "default", "via", "192.168.66.1")
+        # The echo probe compares source ports. Keep the client's range separate from the proxy's.
+        execute(*ns, "sh", "-c", "echo 20000 27999 > /proc/sys/net/ipv4/ip_local_port_range")
 
         def probe(code):
             sp.run(
