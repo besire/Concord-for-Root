@@ -99,6 +99,18 @@ impl Controller {
             .map(|f| Ok(f.id.parse()?))
             .collect()
     }
+    pub(crate) fn close_tproxy_udp(&self) {
+        if let Ok(view) = self.get::<View>("/connections") {
+            let ids: Vec<_> = view
+                .connections
+                .into_iter()
+                .flatten()
+                .filter(|f| f.metadata.kind == "TProxy" && f.metadata.network == "udp")
+                .filter_map(|f| f.id.parse().ok())
+                .collect();
+            self.close_connections(&ids);
+        }
+    }
     pub(crate) fn close_connections(&self, ids: &[u64]) -> usize {
         if ids.is_empty() {
             return 0;

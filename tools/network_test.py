@@ -1349,6 +1349,9 @@ def test(d):
             request(selected, False, False, f"198.18.{skip_subnet}.2")
             request(selected, True, True, f"198.18.{via_subnet}.2")
             check_reserved_ports(selected, True)
+            # Reuse the UDP flow across the two listener replacements.
+            path, _ = exchange(selected, socket.SOCK_DGRAM, 32001, source_port=24758)
+            assert path == "forwarded"
         print(
             "PASS simulated wlan0/rmnet_data0 route split and UDP 443/500/4500 bypass, TCP unaffected"
         )
@@ -1364,6 +1367,7 @@ def test(d):
         }
         assert save_plan(bypass)["access"] == bypass
         request(selected, False, True)
+        reused_dns(selected, 24759, True)
         custom = {
             **plan,
             "filter": {
@@ -1373,6 +1377,8 @@ def test(d):
         }
         assert save_plan(custom)["access"] == custom
         request(selected, True, True, tcp_only=True, hosts=True)
+        answer, _ = exchange(selected, socket.SOCK_DGRAM, 53, hosts=True, source_port=24759)
+        assert answer == "192.0.2.59"
         assert run("inspect")["hits"]["udp"] == 0
         assert save_plan(plan)["capture"] == info
         assert core_pid(home) == original
