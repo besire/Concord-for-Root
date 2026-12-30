@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1280 440" role="img" aria-label="应用和热点设备的流量经内核 TPROXY 进入 Concord 核心，再按规则走代理节点或直接联网，ctl 控制器负责修复、热重载和守护">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d0907"/>
+      <stop offset=".55" stop-color="#2a1710"/>
+      <stop offset="1" stop-color="#0d0907"/>
+    </linearGradient>
+    <linearGradient id="core" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffc27a"/>
+      <stop offset="1" stop-color="#ff6a2b"/>
+    </linearGradient>
+    <path id="p1" d="M230 100C310 100 320 160 400 160"/>
+    <path id="p2" d="M230 220C310 220 320 160 400 160"/>
+    <path id="p3" d="M620 160H720"/>
+    <path id="p4" d="M940 160C1000 160 990 100 1050 100"/>
+    <path id="p5" d="M940 160C1000 160 990 220 1050 220"/>
+  </defs>
+  <style>
+    text{font-family:"Segoe UI","SF Pro Display","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;text-anchor:middle}
+    .wire{fill:none;stroke:#ffb56e;stroke-opacity:.25;stroke-width:3}
+    .flow{fill:none;stroke:#ffb056;stroke-width:4;stroke-linecap:round;stroke-dasharray:18 82;animation:run 1.2s linear infinite}
+    .ctl{fill:none;stroke:#ffcf9e;stroke-opacity:.7;stroke-width:2;stroke-dasharray:6 8;animation:ctl 1.4s linear infinite}
+    .box{fill:#1d1411;stroke:#ffb56e;stroke-opacity:.45;stroke-width:1.5}
+    .t{font-size:24px;font-weight:700;fill:#fff2df}
+    .s{font-size:17px;fill:#d9b494}
+    @keyframes run{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
+    @keyframes ctl{from{stroke-dashoffset:28}to{stroke-dashoffset:0}}
+    @media (prefers-reduced-motion:reduce){.flow,.ctl{animation:none}}
+  </style>
+  <rect width="1280" height="440" rx="24" fill="url(#bg)"/>
+
+  <g class="wire"><use xlink:href="#p1"/><use xlink:href="#p2"/><use xlink:href="#p3"/><use xlink:href="#p4"/><use xlink:href="#p5"/></g>
+  <use class="flow" xlink:href="#p1"/><use class="flow" xlink:href="#p2"/><use class="flow" xlink:href="#p3"/><use class="flow" xlink:href="#p4"/><use class="flow" xlink:href="#p5"/>
+  <path class="ctl" d="M570 340V212"/>
+  <path class="ctl" d="M770 340V212"/>
+
+  <rect class="box" x="50" y="66" width="180" height="68" rx="34"/><text class="t" x="140" y="108">应用流量</text>
+  <rect class="box" x="50" y="186" width="180" height="68" rx="34"/><text class="t" x="140" y="228">热点设备</text>
+  <rect class="box" x="400" y="110" width="220" height="100" rx="20"/><text class="t" x="510" y="153">内核 TPROXY</text><text class="s" x="510" y="184">透明接管</text>
+  <rect x="720" y="110" width="220" height="100" rx="20" fill="url(#core)"/><text class="t" x="830" y="153" style="fill:#1b0f08">Concord 核心</text><text class="s" x="830" y="184" style="fill:#47230f">高速分流</text>
+  <rect class="box" x="1050" y="66" width="180" height="68" rx="34"/><text class="t" x="1140" y="108">代理节点</text>
+  <rect class="box" x="1050" y="186" width="180" height="68" rx="34"/><text class="t" x="1140" y="228">直接联网</text>
+
+  <text class="s" x="470" y="282">监听切网 · 自动修复</text>
+  <text class="s" x="850" y="282">热重载 · 守护</text>
+  <rect class="box" x="510" y="340" width="320" height="64" rx="20"/><text class="t" x="670" y="380">ctl 控制器</text>
+</svg>

@@ -112,19 +112,7 @@
 
 ## 硬核在哪
 
-```mermaid
-flowchart LR
-    A([应用流量]) ==> B{{内核 TPROXY}}
-    H([热点设备]) ==> B
-    B ==> C[[Concord 核心]]
-    C ==>|命中规则| P([代理节点])
-    C ==>|国内流量| D([直接联网])
-    S[ctl 控制器] -.->|监听切网 · 自动修复| B
-    S -.->|热重载 · 守护| C
-    style C fill:#ff8a3d,stroke:#ffcf9e,color:#1b0f08
-    style B fill:#472519,stroke:#ffb56e,color:#fff2df
-    style S fill:#2c1a12,stroke:#ffb56e,color:#fff2df
-```
+<img src="docs/images/flow.svg" alt="流量经内核 TPROXY 进入 Concord 核心，再按规则走代理节点或直接联网，ctl 控制器负责修复、热重载和守护" width="100%" />
 
 - **双 Rust 架构**：核心负责转发，控制器负责接管、守护和回滚，手机上只跑这两个原生程序。
 - **事务式规则管理**：要么完整生效，要么完整撤回，不给系统留半截规则。

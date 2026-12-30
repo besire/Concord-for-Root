@@ -94,6 +94,7 @@ controller/src/wire/lexical.rs
 dist/build.json
 docs/ARCHITECTURE.md
 docs/COMPATIBILITY.md
+docs/images/flow.svg
 docs/images/hero.svg
 docs/images/showcase.png
 docs/images/stats.svg
